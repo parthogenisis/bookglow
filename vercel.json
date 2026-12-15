@@ -31,6 +31,15 @@
           "value": "public, max-age=3600"
         }
       ]
+    },
+    {
+      "source": "/library/catalog.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ]
 }

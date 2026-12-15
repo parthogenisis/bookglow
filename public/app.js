@@ -45,7 +45,7 @@ const adding = new Map(); // key -> {title, status, error}
 
 // Shared library: PDFs in the GitHub repo (public/library/), listed in catalog.json at deploy time.
 let catalogP = null;
-const catalog = () => (catalogP ??= fetch("/library/catalog.json").then(r => (r.ok ? r.json() : { books: [] }))
+const catalog = () => (catalogP ??= fetch("/library/catalog.json", { cache: "no-cache" }).then(r => (r.ok ? r.json() : { books: [] }))
   .then(c => c.books || []).catch(() => { catalogP = null; return []; }));
 
 /** Read a PDF once to get what the library needs: page sizes, metadata, cover. */
