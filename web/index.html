@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BookGlow</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Library -->
+  <section id="library" class="view">
+    <header class="lib-head">
+      <h1>BookGlow</h1>
+      <p class="tagline">Hover over a hard word to see what it means, and see a picture of it.</p>
+    </header>
+
+    <label id="drop" class="drop">
+      <input id="file" type="file" accept=".pdf,.rbook" hidden>
+      <strong>Add a book</strong>
+      <span>Drop a PDF here or click to choose one. You can also import a <code>.rbook</code> file.</span>
+      <span class="small" id="backend-note"></span>
+    </label>
+
+    <div id="jobs"></div>
+    <div id="shelf" class="shelf"></div>
+    <p id="empty" class="empty" hidden>No books yet. Add a PDF to get started.</p>
+  </section>
+
+  <!-- Reader -->
+  <section id="reader" class="view" hidden>
+    <nav class="bar">
+      <button id="back" class="btn" title="Back to library">&larr; Library</button>
+      <div class="title" id="book-title"></div>
+      <div class="controls">
+        <label class="ctl" title="Underline only words at this difficulty or harder">
+          Underline level
+          <input id="level" type="range" min="1" max="5" step="1" value="3">
+          <output id="level-out">3+</output>
+        </label>
+        <button id="zoom-out" class="btn icon" title="Smaller">&minus;</button>
+        <button id="zoom-in" class="btn icon" title="Bigger">+</button>
+        <button id="toggle-side" class="btn" title="Hard words on this page">Words</button>
+        <span id="page-ind" class="page-ind"></span>
+      </div>
+    </nav>
+    <div class="reader-body">
+      <main id="pages" class="pages"></main>
+      <aside id="side" class="side" hidden>
+        <h2>On this page</h2>
+        <ul id="side-list"></ul>
+      </aside>
+    </div>
+  </section>
+
+  <!-- Hover card -->
+  <div id="card" class="card" hidden>
+    <div class="card-bg"></div>
+    <div class="card-body">
+      <div class="card-head">
+        <span class="card-word"></span>
+        <span class="card-pos"></span>
+      </div>
+      <p class="card-meaning"></p>
+      <div class="card-foot">
+        <span class="card-level"></span>
+        <a class="card-src" target="_blank" rel="noopener">image source</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
