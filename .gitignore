@@ -1,6 +1,6 @@
 .venv/
 __pycache__/
-library/
+python/library/
 *.rbook
 node_modules/
 .vercel/

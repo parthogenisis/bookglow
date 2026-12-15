@@ -464,8 +464,10 @@ function showCard(entry, span, { lookup = false } = {}) {
   }
 }
 
+const isPhone = matchMedia("(max-width: 760px)");
 function place(span) {
   card.style.animation = "none"; void card.offsetWidth; card.style.animation = "";
+  if (isPhone.matches) return; // shown as a bottom sheet by CSS
   const r = span.getBoundingClientRect();
   const cw = card.offsetWidth, ch = card.offsetHeight;
   const left = Math.min(Math.max(8, r.left + r.width / 2 - cw / 2), innerWidth - cw - 8);
@@ -483,22 +485,28 @@ function hideCard(now = false) {
 }
 
 const pagesBox = $("#pages");
-pagesBox.addEventListener("mouseover", e => {
+// Hover is for real mice only; on touch screens a tap opens the card (see "click" below).
+pagesBox.addEventListener("pointerover", e => {
+  if (e.pointerType !== "mouse") return;
   const span = e.target.closest(".w.hw");
   if (!span) return;
   clearTimeout(showTimer);
   if (span === activeSpan) return clearTimeout(hideTimer);
   showTimer = setTimeout(() => showCard(entryFor(span), span), 140);
 });
-pagesBox.addEventListener("mouseout", e => {
-  if (e.target.closest(".w.hw")) { clearTimeout(showTimer); hideCard(); }
+pagesBox.addEventListener("pointerout", e => {
+  if (e.pointerType === "mouse" && e.target.closest(".w.hw")) { clearTimeout(showTimer); hideCard(); }
 });
 pagesBox.addEventListener("click", e => { // phones and tablets: tap instead of hover
   const span = e.target.closest(".w.hw");
   if (span) showCard(entryFor(span), span);
 });
-card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
-card.addEventListener("mouseleave", () => hideCard());
+// Tap anywhere else to close the card (phones have no "mouse leaves").
+document.addEventListener("click", e => {
+  if (!card.hidden && !card.contains(e.target) && !e.target.closest(".w.hw, #side-list li")) hideCard(true);
+});
+card.addEventListener("pointerenter", e => e.pointerType === "mouse" && clearTimeout(hideTimer));
+card.addEventListener("pointerleave", e => e.pointerType === "mouse" && hideCard());
 
 // Double-click any other word to look it up in the built-in dictionary.
 pagesBox.addEventListener("dblclick", async e => {

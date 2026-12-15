@@ -1,9 +1,10 @@
 // Builds public/library/catalog.json from the PDFs in public/library/.  Runs on every Vercel deploy.
 // Name files "Author - Title.pdf" (e.g. "Fyodor Dostoevsky - Notes from Underground.pdf").
-import { readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const DIR = new URL("../public/library/", import.meta.url).pathname;
+await mkdir(DIR, { recursive: true });
 const files = (await readdir(DIR)).filter(f => f.toLowerCase().endsWith(".pdf")).sort();
 const books = [];
 for (const file of files) {
