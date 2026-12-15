@@ -1,10 +1,19 @@
 {
+  "authors": [
+    "Albert Camus",
+    "Arundhati Roy",
+    "Edgar Allan Poe",
+    "Friedrich Nietzsche",
+    "Fyodor Dostoevsky",
+    "Haruki Murakami",
+    "Sylvia Plath"
+  ],
   "books": [
     {
       "id": "shared-edgar-allan-poe-the-fall-of-the-house-of-usher-opening",
       "title": "The Fall of the House of Usher (opening)",
       "author": "Edgar Allan Poe",
-      "file": "/library/Edgar%20Allan%20Poe%20-%20The%20Fall%20of%20the%20House%20of%20Usher%20(opening).pdf",
+      "file": "/library/Edgar%20Allan%20Poe/The%20Fall%20of%20the%20House%20of%20Usher%20(opening).pdf",
       "size": 5395
     }
   ]

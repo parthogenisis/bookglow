@@ -23,11 +23,34 @@
       <div class="intro-name">BookGlow</div>
     </div>
   </div>
-  <!-- Library -->
-  <section id="library" class="view">
+  <!-- Start page: two choices -->
+  <section id="home" class="view" hidden>
     <header class="lib-head">
       <h1>BookGlow</h1>
       <p class="tagline">Hover over a hard word to see what it means, and see a picture of it.</p>
+    </header>
+    <div class="choices">
+      <a class="choice" href="#/shared">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="9" width="8" height="30" rx="1.5"/><rect x="17" y="6" width="8" height="33" rx="1.5"/><path d="M28 11.5l7.5-2 7 27.5-7.5 2z"/><path d="M4 41h40"/></svg>
+        <strong>Read existing books</strong>
+        <span>Browse the shared library, shelved by author.</span>
+        <em id="shared-count"></em>
+      </a>
+      <a class="choice" href="#/mine">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V9M15 18l9-9 9 9"/><path d="M8 29v8a3 3 0 003 3h26a3 3 0 003-3v-8"/></svg>
+        <strong>Upload your own</strong>
+        <span>Add your own PDFs. They stay private on this device.</span>
+        <em id="mine-count"></em>
+      </a>
+    </div>
+  </section>
+
+  <!-- Library (shared or mine) -->
+  <section id="library" class="view" hidden>
+    <a href="#/" class="crumb">&larr; BookGlow</a>
+    <header class="lib-head">
+      <h1 id="lib-title">Shared library</h1>
+      <p class="tagline" id="lib-sub"></p>
     </header>
 
     <label id="drop" class="drop">
@@ -44,12 +67,12 @@
         <option value="title">Title</option><option value="author">Author</option><option value="progress">Progress</option>
       </select></label>
       <label>Group <select id="group">
-        <option value="none">None</option><option value="author">Author</option><option value="status">Reading status</option><option value="source">Shared / mine</option>
+        <option value="none">None</option><option value="author">Author</option><option value="status">Reading status</option>
       </select></label>
     </div>
     <div id="jobs"></div>
     <div id="shelf"></div>
-    <p id="empty" class="empty" hidden>No books yet. Add a PDF to get started. Your books are saved in this browser.</p>
+    <p id="empty" class="empty" hidden></p>
   </section>
 
   <!-- Reader -->

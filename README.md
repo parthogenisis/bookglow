@@ -20,17 +20,25 @@ Books in `public/library/` show up for everyone in a **Shared library** section.
 them, and only people who can push to this GitHub repo (you) can add them. Visitors' own PDFs stay
 private in their browser.
 
-To add a book:
-1. On GitHub, open `public/library/` → **Add file → Upload files**.
-2. Name it `Author - Title.pdf` (e.g. `Fyodor Dostoevsky - Notes from Underground.pdf`) and commit.
-3. Vercel redeploys and rebuilds `catalog.json` automatically (`tools/build-catalog.mjs`).
+Books are kept in **author folders**: `public/library/<Author name>/<Title>.pdf`.
+The folder name becomes the author and the shared library shows one shelf per author.
 
+To add a book:
+1. On GitHub, open `public/library/` and click the author's folder. For a new author, use
+   **Add file → Upload files** and drag the PDF in, then click the file name in the commit box and
+   type `New Author Name/` in front of it.
+2. Upload the PDF. The file name becomes the title, so name it after the book (`The Stranger.pdf`).
+   Messy names are cleaned automatically: `the_stranger (z-lib.org).pdf` shows as *The Stranger*.
+3. Commit. Vercel redeploys and rebuilds `catalog.json` (`tools/build-catalog.mjs`).
+
+Flat files named `Author - Title.pdf` directly in `public/library/` also work.
 GitHub's web upload takes files up to 25 MB each; keep the whole repo under about 1 GB.
 Only add books you have the right to share publicly.
 
 ## Using it
 
-- **Add a book:** drop a PDF on the page. It opens straight away.
+- **Start page:** choose *Read existing books* (shared library) or *Upload your own* (private to your browser).
+- **Add a book:** under *Upload your own*, drop a PDF. It opens straight away, with a cleaned-up title.
 - **Hover** (or tap) an underlined word: you get its meaning, an example, other meanings, and a picture if one helps.
 - **Underline level:** only underline words at this difficulty (1–5) or harder.
 - **Words:** a side panel listing the hard words on the current page.

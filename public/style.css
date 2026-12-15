@@ -268,3 +268,21 @@ body[data-theme="dark"] .w.hw.show { background: color-mix(in srgb, var(--lc) 16
 @keyframes name-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; text-shadow: 0 0 18px rgba(231, 164, 60, .55); } }
 @keyframes intro-out { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .intro { display: none; } }
+
+/* ---------- start page ---------- */
+#home { max-width: 860px; margin: 0 auto; padding: 72px 24px 80px; text-align: center; }
+#home .lib-head h1 { font-size: 48px; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px; margin-top: 36px; }
+.choice {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 34px 26px 28px; border-radius: 18px;
+  background: var(--paper); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(50, 35, 20, .06);
+  color: var(--ink); text-decoration: none; transition: transform .15s, box-shadow .15s, border-color .15s;
+}
+.choice:hover, .choice:focus-visible { transform: translateY(-4px); box-shadow: var(--shadow); border-color: var(--accent); outline: none; }
+.choice svg { width: 56px; height: 56px; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 6px; }
+.choice strong { font-family: Georgia, serif; font-size: 22px; }
+.choice span { color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+.choice em { font-style: normal; font-size: 12.5px; color: var(--accent); min-height: 1em; }
+.crumb { display: inline-block; color: var(--muted); text-decoration: none; font-size: 14px; margin-bottom: 14px; }
+.crumb:hover { color: var(--accent); }
+@media (max-width: 760px) { #home { padding: 44px 16px 60px; } #home .lib-head h1 { font-size: 36px; } .choice { padding: 26px 20px 22px; } }

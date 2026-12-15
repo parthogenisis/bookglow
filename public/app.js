@@ -1,6 +1,7 @@
 import { db } from "./db.js";
 import { ANALYSIS_VERSION, analyzePage, findImage, pdfjs, renderCover } from "./analyze.js";
 import { lookup, zipf, difficulty, loadFreq } from "./dictionary.js";
+import { cleanAuthor, cleanTitle, fromFileName, goodMetaTitle } from "./titles.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -61,8 +62,9 @@ async function makeManifest(data, fileName, extra = {}) {
     const slug = fileName.replace(/\.pdf$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "book";
     return {
       id: `${slug}-${Math.random().toString(36).slice(2, 8)}`,
-      title: (meta.Title || "").trim() || fileName.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "),
-      author: (meta.Author || "").trim(), pages: pdf.numPages, sizes, prepared: 0,
+      // clean titles: prefer a real built-in title, otherwise tidy up the file name ("crime_and_punishment (z-lib)")
+      title: goodMetaTitle(meta.Title) ? cleanTitle(meta.Title) : fromFileName(fileName.split("/").pop()).title,
+      author: cleanAuthor(meta.Author) || fromFileName(fileName.split("/").pop()).author, pages: pdf.numPages, sizes, prepared: 0,
       created: new Date().toISOString(), cover: await renderCover(pdf), ...extra,
     };
   } finally {
@@ -70,7 +72,25 @@ async function makeManifest(data, fileName, extra = {}) {
   }
 }
 
-const lib = { sort: store.get("sort", "added"), group: store.get("group", "none"), q: "" };
+const lib = { view: "shared", sort: "added", group: "none", q: "" };
+const VIEWS = {
+  shared: { title: "Shared library", sub: "Books anyone can read. Pick one to start.", sort: "author", group: "author",
+            empty: "No shared books yet." },
+  mine: { title: "My books", sub: "Your own PDFs, stored privately in this browser.", sort: "added", group: "none",
+          empty: "No books yet. Drop a PDF above to get started." },
+};
+function setView(view) {
+  lib.view = view;
+  const v = VIEWS[view];
+  lib.sort = store.get(`sort:${view}`, v.sort);
+  lib.group = store.get(`group:${view}`, v.group);
+  $("#sort").value = lib.sort;
+  $("#group").value = lib.group;
+  $("#lib-title").textContent = v.title;
+  $("#lib-sub").textContent = v.sub;
+  $("#drop").hidden = view !== "mine";
+  $("#search").placeholder = view === "mine" ? "Search your books" : "Search titles and authors";
+}
 const progressOf = b => (b.pages > 1 ? Math.min(1, (b.lastPage || 0) / (b.pages - 1)) : b.lastRead ? 1 : 0);
 const statusOf = b => (!b.lastRead ? "Not started" : progressOf(b) >= 0.97 ? "Finished" : "Reading");
 const SORTS = {
@@ -94,13 +114,18 @@ function bookCard(b) {
     </div>`;
 }
 
+const countLabel = n => (n ? `${n} book${n === 1 ? "" : "s"}` : "");
+
 async function loadLibrary() {
   const q = lib.q.toLowerCase();
   const local = (await db.all("books")).map(b => b.manifest);
   const have = new Set(local.map(b => b.id));
   const shared = (await catalog()).filter(c => !have.has(c.id))
     .map(c => ({ ...c, shared: true, notDownloaded: true, created: "", pages: 0 }));
-  const books = [...local, ...shared]
+  const all = [...local, ...shared];
+  $("#shared-count").textContent = countLabel(all.filter(b => b.shared).length);
+  $("#mine-count").textContent = countLabel(all.filter(b => !b.shared).length);
+  const books = all.filter(b => (lib.view === "shared") === !!b.shared)
     .filter(b => !q || `${b.title} ${b.author}`.toLowerCase().includes(q))
     .sort(SORTS[lib.sort] || SORTS.added);
   $("#jobs").innerHTML = [...adding.values()].map(j => `
@@ -126,6 +151,7 @@ async function loadLibrary() {
       <div class="shelf">${groups.get(k).map(bookCard).join("")}</div>`).join("");
   }
   $("#shelf").innerHTML = html;
+  $("#empty").textContent = VIEWS[lib.view].empty;
   $("#empty").hidden = books.length > 0 || adding.size > 0 || !!q;
   runner(adding.size > 0, "Adding your book…");
 }
@@ -150,10 +176,8 @@ async function addFile(file) {
   loadLibrary();
 }
 
-$("#sort").value = lib.sort;
-$("#group").value = lib.group;
-$("#sort").addEventListener("change", e => { lib.sort = e.target.value; store.set("sort", lib.sort); loadLibrary(); });
-$("#group").addEventListener("change", e => { lib.group = e.target.value; store.set("group", lib.group); loadLibrary(); });
+$("#sort").addEventListener("change", e => { lib.sort = e.target.value; store.set(`sort:${lib.view}`, lib.sort); loadLibrary(); });
+$("#group").addEventListener("change", e => { lib.group = e.target.value; store.set(`group:${lib.view}`, lib.group); loadLibrary(); });
 $("#search").addEventListener("input", e => { lib.q = e.target.value.trim(); loadLibrary(); });
 
 $("#file").addEventListener("change", e => { [...e.target.files].forEach(addFile); e.target.value = ""; });
@@ -198,7 +222,7 @@ async function downloadShared(id) {
     const r = await fetch(entry.file);
     if (!r.ok) throw new Error("Could not download this book.");
     const data = new Uint8Array(await r.arrayBuffer());
-    const manifest = await makeManifest(data, entry.file, { id, title: entry.title, author: entry.author, shared: true });
+    const manifest = await makeManifest(data, decodeURIComponent(entry.file), { id, title: entry.title, author: entry.author, shared: true });
     await db.put("pdfs", id, new Blob([data], { type: "application/pdf" }));
     await db.put("books", id, { manifest });
   } finally {
@@ -217,6 +241,7 @@ async function openBook(id) {
   R.pdf = await R.task.promise;
 
   $("#library").hidden = true;
+  $("#home").hidden = true;
   $("#reader").hidden = false;
   const m = book.manifest;
   document.title = m.title + " · BookGlow";
@@ -554,7 +579,7 @@ $("#toggle-side").addEventListener("click", () => {
   renderSide();
 });
 if (store.get("side", false)) { $("#side").hidden = false; $("#toggle-side").classList.add("on"); }
-$("#back").addEventListener("click", () => { location.hash = ""; });
+$("#back").addEventListener("click", () => { location.hash = "#/" + (R.manifest?.shared ? "shared" : "mine"); });
 
 const THEMES = ["light", "sepia", "dark"];
 function setTheme(t) {
@@ -591,17 +616,20 @@ function route() {
   hideCard(true);
   const m = location.hash.match(/^#\/book\/([a-z0-9-]+)$/);
   if (m) {
-    openBook(m[1]).catch(err => { alert("Could not open this book: " + err.message); location.hash = ""; });
-  } else {
-    R.session++; // stops background work for the closed book
-    R.id = null;
-    R.waiting.clear();
-    runner(false);
-    document.title = "BookGlow";
-    $("#reader").hidden = true;
-    $("#library").hidden = false;
-    loadLibrary();
+    openBook(m[1]).catch(err => { alert("Could not open this book: " + err.message); location.hash = "#/"; });
+    return;
   }
+  R.session++; // stops background work for the closed book
+  R.id = null;
+  R.waiting.clear();
+  runner(false);
+  document.title = "BookGlow";
+  $("#reader").hidden = true;
+  const view = { "#/shared": "shared", "#/mine": "mine" }[location.hash];
+  $("#home").hidden = !!view;
+  $("#library").hidden = !view;
+  if (view) setView(view);
+  loadLibrary();
 }
 window.addEventListener("hashchange", route);
 applyLevel();
