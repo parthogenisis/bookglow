@@ -404,14 +404,25 @@ $("#pages").addEventListener("scroll", e => {
 }, { passive: true });
 $("#reader").addEventListener("mousemove", e => { if (e.clientY < 70) $("#reader").classList.remove("chrome-hidden"); });
 
-// Underlines fade away 3.2 s after you last hovered a word, and come back as soon as you hover one again.
-let quietTimer = 0;
+// Underlines fade when you're not using them:
+//  - after 1.2 s with the mouse on the page but away from the underlined words
+//  - after 3.2 s otherwise (mouse elsewhere, or after a tap on a touch screen)
+// Hovering an underlined word brings them back straight away.
+let quietTimer = 0, awayTimer = 0;
+const quiet = () => $("#pages").classList.add("quiet");
 function wakeUnderlines() {
   $("#pages").classList.remove("quiet");
   clearTimeout(quietTimer);
-  quietTimer = setTimeout(() => $("#pages").classList.add("quiet"), 3200);
+  clearTimeout(awayTimer);
+  awayTimer = 0;
+  quietTimer = setTimeout(quiet, 3200);
 }
-$("#pages").addEventListener("mouseover", e => { if (e.target.closest(".w")) wakeUnderlines(); });
+$("#pages").addEventListener("pointermove", e => {
+  if (e.pointerType !== "mouse") return;
+  if (e.target.closest(".w.hw")) return wakeUnderlines();
+  // away from the hard words: start the 1.2 s countdown once (moving around doesn't restart it)
+  if (!awayTimer && !$("#pages").classList.contains("quiet")) awayTimer = setTimeout(() => { awayTimer = 0; quiet(); }, 1200);
+});
 $("#pages").addEventListener("touchstart", wakeUnderlines, { passive: true });
 
 function renderSide() {
