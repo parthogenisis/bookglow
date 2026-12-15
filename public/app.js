@@ -11,6 +11,22 @@ const store = {
 const strip = w => String(w).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
 
 /* =========================== Running book =========================== */
+// Your own sprite: put a horizontal sprite sheet at public/sprite/sprite.png and describe it in
+// public/sprite/sprite.json, e.g. {"frames": 8, "frameWidth": 64, "frameHeight": 64, "fps": 12}.
+// Without those files the built-in running book is used.
+fetch("/sprite/sprite.json").then(r => (r.ok ? r.json() : null)).then(cfg => {
+  if (!cfg?.frames) return;
+  const { frames, frameWidth: w, frameHeight: h, fps = 12, scale = 1 } = cfg;
+  const el = document.createElement("div");
+  el.className = "sprite";
+  Object.assign(el.style, {
+    width: `${w * scale}px`, height: `${h * scale}px`, backgroundImage: "url(/sprite/sprite.png)",
+    backgroundSize: `${frames * w * scale}px ${h * scale}px`, "--sprite-end": `-${frames * w * scale}px`,
+    animation: `sprite-run ${frames / fps}s steps(${frames}) infinite`,
+  });
+  $("#runner svg").replaceWith(el);
+}).catch(() => {});
+
 let runnerTimer = 0;
 function runner(on, text) {
   clearTimeout(runnerTimer);

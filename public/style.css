@@ -200,3 +200,7 @@ body[data-theme="dark"] .w.hw.show { background: color-mix(in srgb, var(--lc) 16
 @keyframes r-bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
 @keyframes r-shadow { from { transform: scaleX(1); } to { transform: scaleX(.8); } }
 @media (prefers-reduced-motion: reduce) { .runner * { animation: none !important; } }
+
+/* custom sprite sheet (public/sprite/) */
+.sprite { image-rendering: pixelated; background-repeat: no-repeat; }
+@keyframes sprite-run { from { background-position: 0 0; } to { background-position: var(--sprite-end) 0; } }
