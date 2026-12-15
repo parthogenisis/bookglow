@@ -1,75 +1,62 @@
 # BookGlow
 
-Read PDF books with a built-in glossary. When you add a book, BookGlow reads it once, finds the hard
-words, and has an AI model write down what each one means *in that sentence*. Words you can picture
-get an image from Wikimedia Commons. Then you just read: hover over an underlined word (or tap it on
-a phone) to see its meaning, with the picture behind it.
+Read PDF books with a built-in dictionary. Hover over an underlined hard word (or tap it on a phone)
+to see what it means, with a picture behind it when the word is something you can picture.
 
-Everything runs in your browser except one small serverless function that talks to the AI model, so it
-runs free on Vercel. You don't need Python or anything else installed.
+There are no API keys, no AI service and no server code: everything runs in your browser. Adding a book
+is instant. Hard words are found and looked up while you read: first the page you're on, then the rest
+of the book in the background.
 
-## Put it on Vercel (about 5 minutes)
+## Put it on Vercel
 
-1. **Get a free Gemini API key** at https://aistudio.google.com/apikey (sign in with Google → *Create API key*).
-2. Go to https://vercel.com/new, sign in with GitHub, and **import** the `bookglow` repository.
-3. Leave the settings as they are (Framework preset: *Other*). Open **Environment Variables** and add:
-   - `GEMINI_API_KEY` = your key
-   - `APP_PASSWORD` = any password *(recommended: your site is public, and this stops strangers from using up your free quota)*
-4. Click **Deploy**. Vercel gives you a link like `bookglow-xxxx.vercel.app`. Open it and drop in a PDF.
+1. Go to https://vercel.com/new, sign in with GitHub, and **import** the `bookglow` repository.
+2. Click **Deploy**. Nothing else to configure (no environment variables needed).
 
-If you add or change a variable later, go to *Deployments → ⋯ → Redeploy* to apply it.
-
-### Other AI providers (optional)
-
-Instead of Gemini you can use any OpenAI-compatible API, e.g. **Groq** (free tier):
-`OPENAI_API_KEY=...`, `OPENAI_BASE_URL=https://api.groq.com/openai/v1`, `OPENAI_MODEL=llama-3.3-70b-versatile`.
-Use `GEMINI_MODEL` to pick a different Gemini model.
+`vercel.json` sets the project up as a plain static site that serves the `public/` folder.
 
 ## Using it
 
-- **Add a book:** drop a PDF on the page. Keep the tab open while it converts. You'll see a progress bar,
-  and on the free tier it may pause now and then for rate limits. That's normal.
-- **Hover** (or tap) an underlined word to see its meaning and picture.
+- **Add a book:** drop a PDF on the page. It opens straight away.
+- **Hover** (or tap) an underlined word: you get its meaning, an example, other meanings, and a picture if one helps.
 - **Underline level:** only underline words at this difficulty (1–5) or harder.
 - **Words:** a side panel listing the hard words on the current page.
-- **Double-click** any other word for a quick dictionary lookup.
-- **Download .rbook** to back up a converted book, or to open it in another browser via *Add a book*.
+- **Double-click** any other word to look it up.
 
-Books are stored **in your browser** (IndexedDB), not on the server. They stay until you delete them
-or clear the site's data. A different browser or device starts with an empty shelf, so use
-*.rbook* files to move books between them.
+Books, prepared pages and found pictures are stored **in your browser** (IndexedDB). A different browser
+or device starts with an empty shelf; just add the PDF there too.
 
 ## How it works
 
-| Step | Where | What |
+| Step | File | What |
 |---|---|---|
-| 1. Extract | browser (`public/convert.js`) | pdf.js reads every word and its position on the page |
-| 2. Filter | browser | a word-frequency list (`public/words.json`) picks the rare words, plus common words old books use differently ("gay", "awful") |
-| 3. Explain | Vercel function (`api/explain.js`) | the book goes to Gemini about 900 words at a time; it returns JSON with each word's meaning in context, difficulty, and whether it can be pictured |
-| 4. Pictures | browser | Wikimedia Commons search for words that can be pictured |
-| 5. Save | browser | everything goes into IndexedDB; *Download* packs it as a `.rbook` zip |
+| Read the page | `public/analyze.js` | pdf.js reads every word and its position on the page |
+| Find hard words | `public/analyze.js` | a word-frequency list (`public/words.json`) flags words rarer than everyday English |
+| Look them up | `public/dictionary.js` | WordNet 3.0, split into 529 small files (`public/dict/ta.json` etc.) that are downloaded only when needed |
+| Pick the meaning | `public/dictionary.js` | guesses the part of speech from the neighbouring words, compares each definition with the surrounding text ("simplified Lesk"), and favours the most common meaning |
+| Pictures | `public/analyze.js` | Wikimedia Commons, searched when you hover over a word that can be pictured, then cached |
 
-`.rbook` (version 2) contents:
-```
-manifest.json   title, author, pages, counts, cover
-pages.json      {pages: [{w, h, words: [[x0, y0, x1, y1, text, glossaryKey|null]]}]}   coords 0..1000
-glossary.json   key -> {word, lemma, pos, meaning, difficulty, picturable, image, image_source, count}
-original.pdf
-```
+A dictionary can't really understand a sentence, so it sometimes picks the wrong meaning (on our sample
+text it got about 17 of 22 right). That's why every card also lists the other meanings.
+
+To rebuild the dictionary files: `pip install nltk wordfreq && python tools/build_dict.py`.
 
 ## Run it locally (optional, needs Node 18+)
 
 ```bash
-GEMINI_API_KEY=your-key npm run dev      # http://localhost:3000
+npm run dev      # http://localhost:3000
 ```
 
 ## Python version
 
-`python/` holds the earlier version: a local Python server plus a command-line converter that also
-works with Ollama or offline WordNet. See `python/README.md`.
+`python/` holds the earlier version: a local Python server plus a command-line converter that can use
+an LLM (Ollama, Gemini, OpenAI-compatible) for meanings in context. See `python/README.md`.
 
 ## Limits
 
 - Scanned PDFs have no text to read and need OCR first.
 - Word boxes are estimated from the font, so on unusual PDFs an underline can be slightly off.
-- A long book on Gemini's free tier can take a while because of rate limits.
+
+## Credits
+
+WordNet 3.0 © Princeton University (see `public/dict/LICENSE-WordNet.txt`). pdf.js © Mozilla (Apache 2.0).
+Word frequencies from the `wordfreq` project. Pictures from Wikimedia Commons, credited on each card.

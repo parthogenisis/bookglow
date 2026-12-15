@@ -4,10 +4,8 @@
   "installCommand": "",
   "buildCommand": "",
   "outputDirectory": "public",
-  "functions": {
-    "api/explain.js": { "maxDuration": 60 }
-  },
   "headers": [
-    { "source": "/vendor/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
+    { "source": "/vendor/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/dict/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] }
   ]
 }

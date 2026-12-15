@@ -1,8 +1,7 @@
-// Local stand-in for Vercel: serves public/ and runs api/explain.js.  `npm run dev`
+// Local static server for development: serves public/.  `npm run dev`
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
-import handler from "./api/explain.js";
 
 const PORT = process.env.PORT || 3000;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
@@ -10,14 +9,6 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
-  if (url.pathname === "/api/explain") {
-    let body = "";
-    for await (const c of req) body += c;
-    req.body = body ? JSON.parse(body) : {};
-    res.status = code => { res.statusCode = code; return res; };
-    res.json = obj => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(obj)); };
-    return handler(req, res);
-  }
   const path = normalize(url.pathname === "/" ? "/index.html" : url.pathname).replace(/^(\.\.[/\\])+/, "");
   try {
     const data = await readFile(join("public", path));

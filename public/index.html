@@ -16,12 +16,11 @@
     </header>
 
     <label id="drop" class="drop">
-      <input id="file" type="file" accept=".pdf,.rbook" hidden>
+      <input id="file" type="file" accept=".pdf" multiple hidden>
       <strong>Add a book</strong>
-      <span>Drop a PDF here or click to choose one. You can also import a <code>.rbook</code> file.</span>
-      <span class="small" id="backend-note"></span>
+      <span>Drop a PDF here or click to choose one. It's ready to read straight away.</span>
+      <span class="small">Meanings come from a built-in dictionary and are prepared in the background while you read.</span>
     </label>
-    <div id="setup" class="notice" hidden></div>
 
     <div id="jobs"></div>
     <div id="shelf" class="shelf"></div>
@@ -42,6 +41,7 @@
         <button id="zoom-out" class="btn icon" title="Smaller">&minus;</button>
         <button id="zoom-in" class="btn icon" title="Bigger">+</button>
         <button id="toggle-side" class="btn" title="Hard words on this page">Words</button>
+        <span id="prep" class="prep"></span>
         <span id="page-ind" class="page-ind"></span>
       </div>
     </nav>
@@ -63,6 +63,8 @@
         <span class="card-pos"></span>
       </div>
       <p class="card-meaning"></p>
+      <p class="card-example"></p>
+      <div class="card-more"></div>
       <div class="card-foot">
         <span class="card-level"></span>
         <a class="card-src" target="_blank" rel="noopener">image source</a>

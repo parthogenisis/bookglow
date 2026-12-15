@@ -1,5 +1,6 @@
 import { db } from "./db.js";
-import { convertPdf, fromRbook, toRbook, pdfjs } from "./convert.js";
+import { analyzePage, findImage, pdfjs, renderCover } from "./analyze.js";
+import { lookup, zipf, difficulty, loadFreq } from "./dictionary.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -7,118 +8,65 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem("bookglow:" + k)) ?? d; } catch { return d; } },
   set: (k, v) => localStorage.setItem("bookglow:" + k, JSON.stringify(v)),
 };
-
-/* =========================== Server status =========================== */
-
-let server = { backend: null, password: false };
-const serverReady = fetch("/api/explain").then(r => r.json()).then(s => { server = s; }).catch(() => {}).then(() => {
-  const note = $("#backend-note"), setup = $("#setup");
-  if (server.backend) {
-    note.textContent = `Hard words are explained by ${server.backend === "gemini" ? "Google Gemini" : "your LLM"} (${server.model}). Keep this tab open while a book converts.`;
-  } else {
-    setup.hidden = false;
-    setup.innerHTML = `<b>One setup step left:</b> no model is configured. In Vercel, open your project → <b>Settings → Environment Variables</b>,
-      add <code>GEMINI_API_KEY</code> (free key from aistudio.google.com/apikey), then <b>Redeploy</b>.
-      You can still import <code>.rbook</code> files and read.`;
-  }
-});
-
-function password() {
-  if (!server.password) return null;
-  let p = store.get("password", null);
-  if (!p) {
-    p = prompt("This BookGlow is password-protected. Enter the app password:");
-    if (p) store.set("password", p);
-  }
-  return p;
-}
+const strip = w => String(w).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
 
 /* =========================== Library =========================== */
 
-const jobs = new Map(); // id -> {title, stage, percent, detail, status, error, warn}
-const WEIGHTS = { "Reading pages": [0, 10], "Explaining hard words": [10, 90], "Finding pictures": [90, 100] };
+const adding = new Map(); // key -> {title, status, error}
 
 async function loadLibrary() {
-  const books = (await db.all("books")).sort((a, b) => b.manifest.created.localeCompare(a.manifest.created));
-  renderJobs();
-  $("#shelf").innerHTML = books.map(({ manifest: b }) => `
+  const books = (await db.all("books")).map(b => b.manifest).sort((a, b) => b.created.localeCompare(a.created));
+  $("#jobs").innerHTML = [...adding.values()].map(j => `
+    <div class="job ${j.error ? "error" : ""}"><div class="job-top">
+      <span><b>${esc(j.title)}</b></span>
+      <span class="muted">${j.error ? "Failed: " + esc(j.error) : "Adding…"}</span>
+    </div></div>`).join("");
+  $("#shelf").innerHTML = books.map(b => `
     <div class="book" data-id="${esc(b.id)}">
       <div class="cover">${b.cover ? `<img src="${b.cover}" alt="">` : `<div class="ph">${esc(b.title)}</div>`}</div>
       <h3>${esc(b.title)}</h3>
-      <div class="meta">${b.author ? esc(b.author) + " · " : ""}${b.pages} pages · ${b.glossary_entries} words explained</div>
-      <div class="actions">
-        <a href="#" data-act="download">Download .rbook</a>
-        <a href="#" data-act="delete">Delete</a>
-      </div>
+      <div class="meta">${b.author ? esc(b.author) + " · " : ""}${b.pages} pages${b.prepared ? ` · ${Math.min(100, Math.round(b.prepared / b.pages * 100))}% prepared` : ""}</div>
+      <div class="actions"><a href="#" data-act="delete">Delete</a></div>
     </div>`).join("");
-  $("#empty").hidden = books.length > 0 || jobs.size > 0;
-}
-
-function renderJobs() {
-  $("#jobs").innerHTML = [...jobs.values()].map(j => `
-    <div class="job ${j.status === "error" ? "error" : ""}">
-      <div class="job-top">
-        <span><b>${esc(j.title)}</b></span>
-        <span class="muted">${j.status === "error" ? "Failed: " + esc(j.error)
-          : j.status === "done" ? "Ready" : `${esc(j.stage)} ${esc(j.detail)}`}</span>
-      </div>
-      ${j.status === "error" ? "" : `<div class="bar-track"><div class="bar-fill" style="width:${j.percent}%"></div></div>`}
-      ${j.warn ? `<div class="warn">${esc(j.warn)}</div>` : ""}
-    </div>`).join("");
+  $("#empty").hidden = books.length > 0 || adding.size > 0;
 }
 
 async function addFile(file) {
   if (!file) return;
-  try {
-    if (/\.rbook$/i.test(file.name)) {
-      const book = await fromRbook(file);
-      await saveBook(book);
-      return loadLibrary();
-    }
-    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") throw new Error("Please choose a PDF or .rbook file.");
-  } catch (e) {
-    return alert(e.message);
-  }
-  await serverReady;
-  if (!server.backend) return alert("No model is configured yet. See the setup note on the page.");
-
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return alert("Please choose a PDF file.");
   const key = crypto.randomUUID();
-  const job = { title: file.name.replace(/\.pdf$/i, ""), stage: "Starting", percent: 0, detail: "", status: "working" };
-  jobs.set(key, job);
+  adding.set(key, { title: file.name.replace(/\.pdf$/i, "") });
   loadLibrary();
-  window.addEventListener("beforeunload", warnLeave);
   try {
-    const book = await convertPdf(file, {
-      password: password(),
-      progress(stage, done, total) {
-        const [lo, hi] = WEIGHTS[stage] || [0, 100];
-        Object.assign(job, { stage, detail: `${done} / ${total}`, percent: Math.round(lo + (hi - lo) * done / Math.max(total, 1)), warn: "" });
-        renderJobs();
-      },
-      onWait(msg) { job.warn = msg; renderJobs(); },
-    });
-    await saveBook(book);
-    Object.assign(job, { status: "done", percent: 100,
-      warn: book.manifest.failed_chunks ? `${book.manifest.failed_chunks} part(s) of the book could not be explained.` : "" });
-    setTimeout(() => { jobs.delete(key); loadLibrary(); }, 4000);
+    const data = new Uint8Array(await file.arrayBuffer());
+    const task = pdfjs.getDocument({ data: data.slice() });
+    const pdf = await task.promise;
+    const meta = (await pdf.getMetadata().catch(() => null))?.info || {};
+    const sizes = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
+      sizes.push([Math.round(vp.width * 10) / 10, Math.round(vp.height * 10) / 10]);
+    }
+    const slug = file.name.replace(/\.pdf$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "book";
+    const manifest = {
+      id: `${slug}-${Math.random().toString(36).slice(2, 8)}`,
+      title: (meta.Title || "").trim() || file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "),
+      author: (meta.Author || "").trim(), pages: pdf.numPages, sizes, prepared: 0,
+      created: new Date().toISOString(), cover: await renderCover(pdf),
+    };
+    await task.destroy();
+    await db.put("pdfs", manifest.id, new Blob([data], { type: "application/pdf" }));
+    await db.put("books", manifest.id, { manifest });
+    adding.delete(key);
   } catch (e) {
     console.error(e);
-    if (/password/i.test(e.message)) store.set("password", null);
-    Object.assign(job, { status: "error", error: e.message });
-  } finally {
-    if (![...jobs.values()].some(j => j.status === "working")) window.removeEventListener("beforeunload", warnLeave);
-    loadLibrary();
+    adding.get(key).error = /Invalid PDF/i.test(e.message) ? "This file isn't a readable PDF." : e.message;
+    setTimeout(() => { adding.delete(key); loadLibrary(); }, 8000);
   }
-}
-function warnLeave(e) { e.preventDefault(); e.returnValue = ""; }
-
-async function saveBook({ manifest, pages, glossary, pdf }) {
-  await db.put("pdfs", manifest.id, pdf);
-  await db.put("books", manifest.id, { manifest, pages, glossary });
+  loadLibrary();
 }
 
 $("#file").addEventListener("change", e => { [...e.target.files].forEach(addFile); e.target.value = ""; });
-$("#file").multiple = true;
 const drop = $("#drop");
 ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("over"); }));
@@ -128,20 +76,12 @@ $("#shelf").addEventListener("click", async e => {
   const el = e.target.closest(".book");
   if (!el) return;
   e.preventDefault();
-  const id = el.dataset.id, act = e.target.dataset.act;
-  if (act === "delete") {
+  const id = el.dataset.id;
+  if (e.target.dataset.act === "delete") {
     if (confirm("Delete this book from this browser?")) {
-      await db.del("books", id);
-      await db.del("pdfs", id);
+      await Promise.all([db.del("books", id), db.del("pdfs", id), db.delRange("pages", `${id}:`, `${id}:￿`)]);
       loadLibrary();
     }
-  } else if (act === "download") {
-    const [book, pdf] = await Promise.all([db.get("books", id), db.get("pdfs", id)]);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(await toRbook(book, pdf));
-    a.download = `${id}.rbook`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } else {
     location.hash = "#/book/" + id;
   }
@@ -150,7 +90,10 @@ $("#shelf").addEventListener("click", async e => {
 /* =========================== Reader =========================== */
 
 const R = {
-  id: null, pdf: null, pages: [], glossary: {}, current: 0,
+  id: null, manifest: null, task: null, pdf: null,
+  data: [],              // analysed pages (filled as we go)
+  pending: new Map(),    // page index -> promise
+  current: 0, session: 0,
   level: store.get("level", 3),
   width: store.get("width", 760),
   observer: null, rendered: new Map(),
@@ -160,7 +103,8 @@ async function openBook(id) {
   const [book, blob] = await Promise.all([db.get("books", id), db.get("pdfs", id)]);
   if (!book || !blob) throw new Error("This book is not in this browser.");
   await R.task?.destroy();
-  Object.assign(R, { id, pages: book.pages.pages, glossary: book.glossary, rendered: new Map() });
+  const session = ++R.session;
+  Object.assign(R, { id, manifest: book.manifest, data: [], pending: new Map(), rendered: new Map(), current: 0 });
   R.task = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
   R.pdf = await R.task.promise;
 
@@ -176,29 +120,69 @@ async function openBook(id) {
   R.observer?.disconnect();
   R.observer = new IntersectionObserver(entries => {
     for (const en of entries) {
-      if (en.isIntersecting) { buildLayer(en.target); renderPage(en.target); }
+      if (!en.isIntersecting) continue;
+      const i = +en.target.dataset.i;
+      renderPage(en.target);
+      ensurePage(i).then(() => session === R.session && buildLayer(en.target)).catch(console.error);
     }
   }, { root: box, rootMargin: "1000px 0px" });
 
-  R.pages.forEach((p, i) => {
+  m.sizes.forEach(([w, h], i) => {
     const el = document.createElement("div");
     el.className = "page";
     el.dataset.i = i;
-    el.style.aspectRatio = `${p.w} / ${p.h}`;
+    el.style.aspectRatio = `${w} / ${h}`;
     el.innerHTML = `<canvas></canvas><div class="num">${i + 1}</div>`;
     box.appendChild(el);
     R.observer.observe(el);
   });
 
-  const saved = store.get("pos:" + id, 0);
+  const saved = Math.min(store.get("pos:" + id, 0), m.pages - 1);
   requestAnimationFrame(() => { box.children[saved]?.scrollIntoView(); onScroll(); });
+  background(session, saved);
 }
 
-async function renderPage(pageEl, force = false) {
+/** Analyse a page once: from the cache if we've seen it, otherwise now. */
+function ensurePage(i) {
+  if (R.data[i]) return Promise.resolve(R.data[i]);
+  if (!R.pending.has(i)) {
+    const id = R.id, pdf = R.pdf;
+    R.pending.set(i, (async () => {
+      let page = await db.get("pages", `${id}:${i}`);
+      if (!page) {
+        page = await analyzePage(pdf, i);
+        await db.put("pages", `${id}:${i}`, page);
+      }
+      if (R.id === id) R.data[i] = page;
+      return page;
+    })());
+  }
+  return R.pending.get(i);
+}
+
+/** Quietly prepare the rest of the book, starting where the reader is. */
+async function background(session, start) {
+  const n = R.manifest.pages;
+  const order = [...Array(n).keys()].map(k => (start + k) % n);
+  const ind = $("#prep");
+  let done = 0;
+  for (const i of order) {
+    if (session !== R.session) return;
+    try { await ensurePage(i); } catch (e) { console.warn("page", i + 1, e); }
+    done++;
+    ind.textContent = done < n ? `Preparing words… ${Math.round(done / n * 100)}%` : "";
+    if (done % 10 === 0 || done === n) {
+      R.manifest.prepared = Math.max(R.manifest.prepared || 0, done);
+      db.put("books", R.id, { manifest: R.manifest });
+    }
+    await new Promise(r => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 200 }) : setTimeout(r, 0)));
+  }
+}
+
+async function renderPage(pageEl) {
   const i = +pageEl.dataset.i;
-  const cssW = pageEl.clientWidth;
-  const want = Math.round(cssW * Math.min(devicePixelRatio || 1, 2.5));
-  if (!force && R.rendered.get(i) >= want) return;
+  const want = Math.round(pageEl.clientWidth * Math.min(devicePixelRatio || 1, 2.5));
+  if (R.rendered.get(i) >= want) return;
   R.rendered.set(i, want);
   const page = await R.pdf.getPage(i + 1);
   const vp = page.getViewport({ scale: want / page.getViewport({ scale: 1 }).width });
@@ -209,20 +193,20 @@ async function renderPage(pageEl, force = false) {
 }
 
 function buildLayer(pageEl) {
-  if (pageEl.querySelector(".layer")) return;
-  const page = R.pages[pageEl.dataset.i];
+  const i = +pageEl.dataset.i, page = R.data[i];
+  if (!page || pageEl.querySelector(".layer")) return;
   const layer = document.createElement("div");
   layer.className = "layer";
   const frag = document.createDocumentFragment();
-  page.words.forEach(([x0, y0, x1, y1, , sense], wi) => {
+  page.words.forEach(([x0, y0, x1, y1, , key], wi) => {
     const s = document.createElement("span");
     s.className = "w";
     s.dataset.wi = wi;
     s.style.cssText = `left:${x0 / 10}%;top:${y0 / 10}%;width:${(x1 - x0) / 10}%;height:${(y1 - y0) / 10}%`;
-    const entry = sense && R.glossary[sense];
+    const entry = key && page.entries[key];
     if (entry) {
       s.classList.add("hw");
-      s.dataset.sense = sense;
+      s.dataset.key = key;
       s.dataset.l = entry.difficulty;
       if (entry.difficulty >= R.level) s.classList.add("show");
     }
@@ -230,7 +214,10 @@ function buildLayer(pageEl) {
   });
   layer.appendChild(frag);
   pageEl.appendChild(layer);
+  if (i === R.current) renderSide();
 }
+
+const entryFor = span => R.data[span.closest(".page").dataset.i]?.entries[span.dataset.key];
 
 function applyLevel() {
   $("#level").value = R.level;
@@ -249,8 +236,8 @@ function onScroll() {
     for (const el of box.children) {
       if (el.getBoundingClientRect().top <= probe) cur = +el.dataset.i; else break;
     }
-    $("#page-ind").textContent = `${cur + 1} / ${R.pages.length}`;
-    if (cur !== R.current || !$("#side-list").childElementCount) {
+    $("#page-ind").textContent = `${cur + 1} / ${R.manifest?.pages ?? 0}`;
+    if (cur !== R.current) {
       R.current = cur;
       store.set("pos:" + R.id, cur);
       renderSide();
@@ -260,52 +247,81 @@ function onScroll() {
 $("#pages").addEventListener("scroll", () => { hideCard(true); onScroll(); }, { passive: true });
 
 function renderSide() {
-  if ($("#side").hidden || !R.pages.length) return;
+  if ($("#side").hidden || !R.manifest) return;
+  const page = R.data[R.current];
+  if (!page) { $("#side-list").innerHTML = `<li><span>Preparing this page…</span></li>`; return; }
   const seen = new Set(), items = [];
-  for (const w of R.pages[R.current].words) {
-    const key = w[5], e = key && R.glossary[key];
+  for (const w of page.words) {
+    const key = w[5], e = key && page.entries[key];
     if (e && !seen.has(key) && e.difficulty >= R.level) { seen.add(key); items.push([key, e]); }
   }
   $("#side-list").innerHTML = items.length ? items.map(([k, e]) => `
-    <li data-sense="${esc(k)}">
-      ${e.image ? `<img class="thumb" src="${esc(e.image)}" alt="" loading="lazy">` : ""}
-      <b>${esc(e.word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""))}</b> <i class="muted">${esc(e.pos)}</i>
-      <span>${esc(e.meaning)}</span>
-    </li>`).join("") : `<li><span>No words at this level on this page.</span></li>`;
+    <li data-key="${esc(k)}"><b>${esc(e.word)}</b> <i class="muted">${esc(e.pos)}</i><span>${esc(e.meaning)}</span></li>`).join("")
+    : `<li><span>No words at this level on this page.</span></li>`;
 }
 
 $("#side-list").addEventListener("click", e => {
-  const li = e.target.closest("li[data-sense]");
+  const li = e.target.closest("li[data-key]");
   if (!li) return;
-  const pageEl = $("#pages").children[R.current];
-  buildLayer(pageEl);
-  const span = pageEl.querySelector(`.w[data-sense="${CSS.escape(li.dataset.sense)}"]`);
-  if (span) showCard(R.glossary[li.dataset.sense], span);
+  const span = $("#pages").children[R.current].querySelector(`.w[data-key="${CSS.escape(li.dataset.key)}"]`);
+  if (span) showCard(entryFor(span), span);
 });
 
 /* =========================== Hover card =========================== */
 
 const card = $("#card");
 let showTimer = 0, hideTimer = 0, activeSpan = null;
+const imageCache = new Map();
+
+function getImage(query) {
+  if (!imageCache.has(query)) {
+    imageCache.set(query, (async () => {
+      const cached = await db.get("images", query);
+      if (cached !== undefined) return cached;
+      const found = await findImage(query);
+      db.put("images", query, found);
+      return found;
+    })().catch(() => { imageCache.delete(query); return null; }));
+  }
+  return imageCache.get(query);
+}
+
+function setImage(img) {
+  card.classList.toggle("has-img", !!img);
+  $(".card-bg", card).style.backgroundImage = img ? `url("${img.url}")` : "";
+  const src = $(".card-src", card);
+  src.hidden = !img;
+  if (img) src.href = img.source;
+}
 
 function showCard(entry, span, { lookup = false } = {}) {
+  if (!entry) return;
   clearTimeout(hideTimer);
   activeSpan?.classList.remove("active");
   activeSpan = span;
   span.classList.add("active");
 
-  card.classList.toggle("has-img", !!entry.image);
+  setImage(null);
   card.classList.toggle("lookup", lookup);
-  $(".card-bg", card).style.backgroundImage = entry.image ? `url("${entry.image}")` : "";
-  $(".card-word", card).textContent = (lookup ? entry.lemma : entry.word).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+  $(".card-word", card).textContent = strip(entry.word);
   $(".card-pos", card).textContent = entry.pos || "";
   $(".card-meaning", card).textContent = entry.meaning;
-  $(".card-level", card).textContent = lookup ? "" : "Difficulty " + "●".repeat(entry.difficulty) + "○".repeat(5 - entry.difficulty);
-  const src = $(".card-src", card);
-  src.hidden = !entry.image_source;
-  if (entry.image_source) src.href = entry.image_source;
-
+  $(".card-example", card).textContent = entry.example ? `“${entry.example}”` : "";
+  $(".card-more", card).innerHTML = (entry.others || []).length
+    ? `<div class="label">Other meanings</div>` + entry.others.map(([p, d]) => `<div><i>${esc(p)}</i> ${esc(d)}</div>`).join("")
+    : "";
+  $(".card-level", card).textContent = "Difficulty " + "●".repeat(entry.difficulty) + "○".repeat(5 - entry.difficulty);
   card.hidden = false;
+  place(span);
+
+  if (entry.picturable && entry.image_query) {
+    getImage(entry.image_query).then(img => {
+      if (activeSpan === span && img) { setImage(img); place(span); }
+    });
+  }
+}
+
+function place(span) {
   card.style.animation = "none"; void card.offsetWidth; card.style.animation = "";
   const r = span.getBoundingClientRect();
   const cw = card.offsetWidth, ch = card.offsetHeight;
@@ -329,35 +345,34 @@ pagesBox.addEventListener("mouseover", e => {
   if (!span) return;
   clearTimeout(showTimer);
   if (span === activeSpan) return clearTimeout(hideTimer);
-  showTimer = setTimeout(() => showCard(R.glossary[span.dataset.sense], span), 140);
+  showTimer = setTimeout(() => showCard(entryFor(span), span), 140);
 });
 pagesBox.addEventListener("mouseout", e => {
   if (e.target.closest(".w.hw")) { clearTimeout(showTimer); hideCard(); }
 });
-// Phones and tablets have no hover: tap a word instead.
-pagesBox.addEventListener("click", e => {
+pagesBox.addEventListener("click", e => { // phones and tablets: tap instead of hover
   const span = e.target.closest(".w.hw");
-  if (span) showCard(R.glossary[span.dataset.sense], span);
+  if (span) showCard(entryFor(span), span);
 });
 card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
 card.addEventListener("mouseleave", () => hideCard());
 
-// Double-click any other word for a quick lookup in a free online dictionary.
+// Double-click any other word to look it up in the built-in dictionary.
 pagesBox.addEventListener("dblclick", async e => {
   const span = e.target.closest(".w");
   if (!span || span.classList.contains("hw")) return;
-  const raw = R.pages[span.closest(".page").dataset.i].words[span.dataset.wi][4];
-  const word = (raw.match(/[\p{L}][\p{L}'’-]*[\p{L}]|[\p{L}]/u) || [""])[0];
+  const page = R.data[span.closest(".page").dataset.i];
+  const word = strip(page?.words[span.dataset.wi]?.[4] || "");
   if (!word) return;
-  let entry = { word, lemma: word, pos: "", meaning: "No dictionary entry found.", difficulty: 1 };
-  try {
-    const r = await fetch("https://api.dictionaryapi.dev/api/v2/entries/en/" + encodeURIComponent(word.toLowerCase()));
-    if (r.ok) {
-      const m = (await r.json())[0]?.meanings?.[0];
-      if (m) entry = { ...entry, lemma: word.toLowerCase(), pos: m.partOfSpeech, meaning: m.definitions?.[0]?.definition || entry.meaning };
-    }
-  } catch { /* offline */ }
-  showCard(entry, span, { lookup: true });
+  await loadFreq();
+  const res = await lookup(word);
+  if (!res) return showCard({ word, pos: "", meaning: "Not in the dictionary.", difficulty: 1 }, span, { lookup: true });
+  const [[pos, def, ex, , vis], ...rest] = res.senses;
+  showCard({
+    word: res.lemma, pos, meaning: def[0].toUpperCase() + def.slice(1), example: ex,
+    others: rest.slice(0, 2).map(s => [s[0], s[1]]), difficulty: difficulty(Math.max(zipf(word.toLowerCase()), zipf(res.lemma))),
+    picturable: !!vis, image_query: vis ? res.lemma : "",
+  }, span, { lookup: true });
 });
 
 document.addEventListener("keydown", e => { if (e.key === "Escape") hideCard(true); });
@@ -371,7 +386,6 @@ const zoom = d => {
   store.set("width", R.width);
   $("#pages").style.setProperty("--page-w", R.width + "px");
   $("#pages").children[anchor]?.scrollIntoView();
-  // sharpen pages that are on screen
   for (const el of $("#pages").children) {
     const r = el.getBoundingClientRect();
     if (r.bottom > -1000 && r.top < innerHeight + 1000) renderPage(el);
@@ -395,6 +409,8 @@ function route() {
   if (m) {
     openBook(m[1]).catch(err => { alert("Could not open this book: " + err.message); location.hash = ""; });
   } else {
+    R.session++; // stops background work for the closed book
+    R.id = null;
     document.title = "BookGlow";
     $("#reader").hidden = true;
     $("#library").hidden = false;

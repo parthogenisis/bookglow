@@ -4,10 +4,14 @@ let dbp;
 
 function open() {
   dbp ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
-      req.result.createObjectStore("books");  // id -> {manifest, pages, glossary}
-      req.result.createObjectStore("pdfs");   // id -> Blob of the original PDF
+      const d = req.result;
+      for (const name of [...d.objectStoreNames]) d.deleteObjectStore(name); // v1 books had another format
+      d.createObjectStore("books");   // id -> {manifest}
+      d.createObjectStore("pdfs");    // id -> Blob of the original PDF
+      d.createObjectStore("pages");   // "id:index" -> analysed page (words, hard-word entries)
+      d.createObjectStore("images");  // search query -> {url, source} | null
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -30,6 +34,7 @@ export const db = {
   put: (store, key, value) => tx(store, "readwrite", s => s.put(value, key)),
   del: (store, key) => tx(store, "readwrite", s => s.delete(key)),
   all: store => tx(store, "readonly", s => s.getAll()),
+  delRange: (store, lo, hi) => tx(store, "readwrite", s => s.delete(IDBKeyRange.bound(lo, hi))),
 };
 
 // Ask the browser not to evict our books when space runs low.
