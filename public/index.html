@@ -8,6 +8,21 @@
   <link rel="modulepreload" href="/vendor/pdf.min.mjs">
 </head>
 <body>
+  <!-- Intro: a little book opens and glows, then gets out of the way (1.5 s) -->
+  <div id="intro" class="intro" aria-hidden="true">
+    <div class="intro-art">
+      <svg viewBox="0 0 120 90">
+        <g class="spark s1"><path d="M60 8 v8 M56 12 h8"/></g>
+        <g class="spark s2"><path d="M28 18 v6 M25 21 h6"/></g>
+        <g class="spark s3"><path d="M93 20 v6 M90 23 h6"/></g>
+        <path class="book-l" d="M60 34 C48 28 32 28 18 32 V78 C32 74 48 74 60 80 Z"/>
+        <path class="book-r" d="M60 34 C72 28 88 28 102 32 V78 C88 74 72 74 60 80 Z"/>
+        <path class="flip f1" d="M60 34 C72 28 88 28 102 32 V78 C88 74 72 74 60 80 Z"/>
+        <path class="flip f2" d="M60 34 C72 28 88 28 102 32 V78 C88 74 72 74 60 80 Z"/>
+      </svg>
+      <div class="intro-name">BookGlow</div>
+    </div>
+  </div>
   <!-- Library -->
   <section id="library" class="view">
     <header class="lib-head">

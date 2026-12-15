@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { analyzePage, findImage, pdfjs, renderCover } from "./analyze.js";
+import { ANALYSIS_VERSION, analyzePage, findImage, pdfjs, renderCover } from "./analyze.js";
 import { lookup, zipf, difficulty, loadFreq } from "./dictionary.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -259,7 +259,7 @@ function ensurePage(i) {
     const id = R.id, pdf = R.pdf;
     R.pending.set(i, (async () => {
       let page = await db.get("pages", `${id}:${i}`);
-      if (!page) {
+      if (!page || page.v !== ANALYSIS_VERSION) {
         page = await analyzePage(pdf, i);
         await db.put("pages", `${id}:${i}`, page);
       }
@@ -416,17 +416,19 @@ const card = $("#card");
 let showTimer = 0, hideTimer = 0, activeSpan = null;
 const imageCache = new Map();
 
-function getImage(query) {
-  if (!imageCache.has(query)) {
-    imageCache.set(query, (async () => {
-      const cached = await db.get("images", query);
+function getImage(queries, match) {
+  const key = "v2|" + queries.join("|");
+  if (!imageCache.has(key)) {
+    imageCache.set(key, (async () => {
+      const cached = await db.get("images", key);
       if (cached !== undefined) return cached;
-      const found = await findImage(query);
-      db.put("images", query, found);
+      let found = null;
+      for (const q of queries) if ((found = await findImage(q, match))) break;
+      db.put("images", key, found);
       return found;
-    })().catch(() => { imageCache.delete(query); return null; }));
+    })().catch(() => { imageCache.delete(key); return null; }));
   }
-  return imageCache.get(query);
+  return imageCache.get(key);
 }
 
 function setImage(img) {
@@ -458,7 +460,7 @@ function showCard(entry, span, { lookup = false } = {}) {
   place(span);
 
   if (entry.picturable && entry.image_query) {
-    getImage(entry.image_query).then(img => {
+    getImage(entry.image_queries?.length ? entry.image_queries : [entry.image_query], entry.image_match || []).then(img => {
       if (activeSpan === span && img) { setImage(img); place(span); }
     });
   }
@@ -604,3 +606,4 @@ function route() {
 window.addEventListener("hashchange", route);
 applyLevel();
 route();
+setTimeout(() => $("#intro")?.remove(), 1500); // the intro is purely decorative; gone after 1.5 s

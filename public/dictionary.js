@@ -95,6 +95,7 @@ const STOP = new Set(("a an the and or but if of to in on at by for with from as
   "did does had has have having also only even just same other").split(" "));
 const SUBJECTS = new Set("to i he she we they you will would could can cannot might must shall should did not never".split(" "));
 const DETERMINERS = new Set("a an the this that these those his her its their my your our some any each every no".split(" "));
+export const isStop = t => STOP.has(t.toLowerCase());
 const stem = t => t.replace(/(ings?|edly|ed|es|s|ly)$/, "");
 
 function tokens(text) {
@@ -121,16 +122,19 @@ export function posHint(prev, word, next) {
  * and that order is right most of the time, so earlier senses get a clear head start, and a sense that
  * matches the guessed part of speech gets a bonus.
  */
-export function chooseSense(senses, context, pos, lemma = "") {
+export function chooseSense(senses, context, pos, lemma = "", neighbors = []) {
   const self = new Set(tokens(lemma));
   const ctx = new Set(tokens(context).filter(t => !self.has(t)));
+  const near = new Set(tokens(neighbors.join(" ")).filter(t => !self.has(t))); // the words right before and after
   // "the sublime", "the desolate or terrible": no noun sense exists, so it is being used as an adjective
   if (pos === "noun" && !senses.some(s => s[0] === "noun")) pos = "adjective";
   let best = 0, bestScore = -Infinity;
   senses.forEach(([spos, def, ex, syns, , parent], i) => {
     let score = 0;
     for (const t of new Set(tokens(`${def} ${ex} ${syns.join(" ")} ${parent}`))) {
-      if (ctx.has(t) && !self.has(t)) score += zipf(t) && zipf(t) > 4.5 ? 0.5 : 1;
+      if (self.has(t)) continue;
+      if (near.has(t)) score += 3;                                   // shares a word with its immediate neighbours
+      else if (ctx.has(t)) score += zipf(t) && zipf(t) > 4.5 ? 0.5 : 1;
     }
     score += [1.5, 0.8, 0.4][i] ?? 0;             // prior: most common senses first
     if (pos) score += spos === pos ? 2 : -0.5;     // fits the guessed part of speech?

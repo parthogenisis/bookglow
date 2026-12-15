@@ -243,3 +243,28 @@ body[data-theme="dark"] .w.hw.show { background: color-mix(in srgb, var(--lc) 16
 @media (hover: none) {
   .w.hw:hover { background: transparent; }    /* no sticky hover highlight after a tap */
 }
+
+/* ---------- intro (finishes within 1.5 s) ---------- */
+.intro { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: var(--bg);
+         animation: intro-out .35s ease-in 1.15s forwards; pointer-events: none; }
+.intro-art { text-align: center; animation: intro-pop .45s cubic-bezier(.3, 1.6, .5, 1) both; }
+.intro svg { width: 150px; height: 112px; overflow: visible; }
+.intro .book-l, .intro .book-r { fill: var(--paper); stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; }
+.intro .book-l { transform-origin: 60px 80px; animation: open-l .4s ease-out .1s both; }
+.intro .book-r { transform-origin: 60px 80px; animation: open-r .4s ease-out .1s both; }
+.intro .flip { fill: #fff8ec; stroke: var(--accent); stroke-width: 1.5; transform-origin: 60px 0; opacity: 0; }
+.intro .f1 { animation: flip .35s ease-in-out .45s both; }
+.intro .f2 { animation: flip .35s ease-in-out .62s both; }
+.intro .spark path { stroke: #e7a43c; stroke-width: 2.5; stroke-linecap: round; }
+.intro .spark { opacity: 0; transform-box: fill-box; transform-origin: center; animation: spark .5s ease-out both; }
+.intro .s1 { animation-delay: .75s; } .intro .s2 { animation-delay: .85s; } .intro .s3 { animation-delay: .92s; }
+.intro-name { font-family: Georgia, serif; font-size: 26px; letter-spacing: -.3px; margin-top: 6px; color: var(--ink);
+              animation: name-in .4s ease-out .6s both; text-shadow: 0 0 0 transparent; }
+@keyframes intro-pop { from { transform: scale(.6); opacity: 0; } }
+@keyframes open-l { from { transform: rotateY(80deg) scaleX(.2); } }
+@keyframes open-r { from { transform: rotateY(-80deg) scaleX(.2); } }
+@keyframes flip { 0% { opacity: 1; transform: scaleX(1); } 50% { transform: scaleX(0); } 100% { opacity: 1; transform: scaleX(-1); } }
+@keyframes spark { 0% { opacity: 0; transform: scale(.2) rotate(0); } 60% { opacity: 1; } 100% { opacity: 0; transform: scale(1.4) rotate(45deg); } }
+@keyframes name-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; text-shadow: 0 0 18px rgba(231, 164, 60, .55); } }
+@keyframes intro-out { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .intro { display: none; } }

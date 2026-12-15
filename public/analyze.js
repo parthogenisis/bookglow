@@ -4,7 +4,7 @@
 //   {w, h, words: [[x0, y0, x1, y1, text, key|null]], entries: {key: Entry}}     coords 0..1000
 //   Entry: {word, lemma, pos, meaning, example, others: [[pos, meaning]], difficulty, picturable, image_query}
 import * as pdfjs from "./vendor/pdf.min.mjs";
-import { chooseSense, difficulty, ensureShards, loadFreq, lookupLoaded, posHint, shardsFor, variants, zipf } from "./dictionary.js";
+import { chooseSense, difficulty, ensureShards, isStop, loadFreq, lookupLoaded, posHint, shardsFor, variants, zipf } from "./dictionary.js";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs";
 export { pdfjs };
@@ -73,6 +73,8 @@ function isCandidate(w) {
 }
 
 /* ---------------- one page ---------------- */
+export const ANALYSIS_VERSION = 2; // bump when analysis changes, so cached pages are redone
+
 export async function analyzePage(pdf, index) {
   await loadFreq();
   const page = await pdf.getPage(index + 1);
@@ -95,21 +97,43 @@ export async function analyzePage(pdf, index) {
     if (!res?.senses) continue;
     const context = words.slice(Math.max(0, i - 15), i + 16).map(x => x.text).join(" ");
     const pos = posHint(words[i - 1]?.core, word.text, words[i + 1]?.core);
-    const si = chooseSense(res.senses, context, pos, `${res.lemma} ${word.core}`);
+    // nearest real word before and after (skipping "the", "of", ...), within the same sentence
+    const near = dir => {
+      for (let k = 1; k <= 3; k++) {
+        const w = words[i + dir * k];
+        if (!w || (dir < 0 ? /[.!?;]$/.test(w.text) : /[.!?;]$/.test(words[i + k - 1].text))) return "";
+        if (w.core && !isStop(w.core)) return w.core.toLowerCase();
+      }
+      return "";
+    };
+    const prevWord = near(-1), nextWord = near(1);
+    const si = chooseSense(res.senses, context, pos, `${res.lemma} ${word.core}`, [prevWord, nextWord]);
     const key = `${res.lemma}#${si}`;
     if (!entries[key]) {
-      const [spos, def, ex, , vis, parent] = res.senses[si];
+      const [spos, def, ex, syns, vis, parent] = res.senses[si];
       const z = Math.max(zipf(word.core.toLowerCase()), zipf(res.lemma));
       entries[key] = {
         word: word.core, lemma: res.lemma, pos: spos, meaning: def[0].toUpperCase() + def.slice(1),
         example: ex, others: res.senses.filter((_, j) => j !== si).slice(0, 2).map(s => [s[0], s[1]]),
         difficulty: OLD_SENSES.has(word.core.toLowerCase()) ? 3 : difficulty(z),
         picturable: !!vis, image_query: vis ? res.lemma : "", hint: parent,
+        // most specific picture search first: "black tarn", "tarn lake", "tarn"
+        image_queries: vis ? imageQueries(res.lemma, parent, prevWord, nextWord) : [],
+        image_match: vis ? [res.lemma, ...syns].map(x => x.toLowerCase()) : [],
       };
     }
     out[i][5] = key;
   }
-  return { w, h, words: out, entries };
+  return { v: ANALYSIS_VERSION, w, h, words: out, entries };
+}
+
+function imageQueries(lemma, parent, prev, next) {
+  const q = [];
+  const describes = w => w && w.length > 2 && zipf(w) >= 3 && !/(ly|ing)$/.test(w); // plain describing words: "black", "gray", "oaken"
+  if (describes(prev)) q.push(`${prev} ${lemma}`);
+  if (parent && parent !== lemma) q.push(`${lemma} ${parent}`);
+  q.push(lemma);
+  return [...new Set(q)];
 }
 
 /** Small cover image of page 1, as a data URL. */
@@ -123,7 +147,7 @@ export async function renderCover(pdf) {
 }
 
 /* ---------------- pictures from Wikimedia Commons, on demand ---------------- */
-export async function findImage(query) {
+export async function findImage(query, match = []) {
   const u = new URL("https://commons.wikimedia.org/w/api.php");
   Object.entries({
     origin: "*", action: "query", format: "json", generator: "search", gsrnamespace: 6,
@@ -132,9 +156,14 @@ export async function findImage(query) {
   const r = await fetch(u, { signal: AbortSignal.timeout(10000) });
   if (!r.ok) throw new Error("image search failed");
   const pages = Object.values((await r.json()).query?.pages || {}).sort((a, b) => (a.index ?? 99) - (b.index ?? 99));
+  const fits = title => {
+    if (!match.length) return true;
+    const t = title.toLowerCase().replace(/[_-]/g, " ");
+    return match.some(m => new RegExp(`\\b${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(s|es)?\\b`).test(t));
+  };
   for (const p of pages) {
     const info = p.imageinfo?.[0] || {};
-    if (info.thumburl && /image\/(jpeg|png)/.test(info.mime || "")) return { url: info.thumburl, source: info.descriptionurl };
+    if (info.thumburl && /image\/(jpeg|png)/.test(info.mime || "") && fits(p.title || "")) return { url: info.thumburl, source: info.descriptionurl };
   }
   return null;
 }
