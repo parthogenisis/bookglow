@@ -51,10 +51,26 @@ class UpstreamError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-async function callGemini(system, user) {
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-  const base = process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
-  const r = await fetch(`${base}/models/${model}:generateContent`, {
+const GEMINI_DEFAULT = "gemini-3.5-flash-lite";
+const GEMINI_BASE = () => process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
+let geminiModel = null; // chosen model, kept while this function instance stays warm
+
+// Google retires model names over time. If ours is gone, ask Google which models this key can use
+// and pick the newest "flash" model (fast and on the free tier).
+async function pickGeminiModel(exclude) {
+  const r = await fetch(`${GEMINI_BASE()}/models?pageSize=1000`, { headers: { "x-goog-api-key": process.env.GEMINI_API_KEY } });
+  if (!r.ok) return null;
+  const names = ((await r.json()).models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map(m => m.name.replace(/^models\//, ""))
+    .filter(n => /flash/.test(n) && !/(image|tts|audio|live|preview|exp|thinking|embedding)/.test(n) && n !== exclude);
+  const version = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+  names.sort((a, b) => version(b) - version(a) || Number(/lite/.test(b)) - Number(/lite/.test(a)) || a.length - b.length);
+  return names[0] || null;
+}
+
+async function geminiRequest(model, system, user) {
+  return fetch(`${GEMINI_BASE()}/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
     body: JSON.stringify({
@@ -63,6 +79,19 @@ async function callGemini(system, user) {
       generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
     }),
   });
+}
+
+async function callGemini(system, user) {
+  geminiModel ??= process.env.GEMINI_MODEL || GEMINI_DEFAULT;
+  let r = await geminiRequest(geminiModel, system, user);
+  if (r.status === 404) {
+    const replacement = await pickGeminiModel(geminiModel);
+    if (replacement) {
+      console.warn(`Gemini model ${geminiModel} unavailable, switching to ${replacement}`);
+      geminiModel = replacement;
+      r = await geminiRequest(geminiModel, system, user);
+    }
+  }
   if (!r.ok) throw new UpstreamError(r.status, `Gemini ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const data = await r.json();
   return data.candidates?.[0]?.content?.parts?.map(p => p.text).join("") ?? "";
@@ -86,7 +115,7 @@ async function callOpenAI(system, user) {
 }
 
 export function backendName() {
-  if (process.env.GEMINI_API_KEY) return { backend: "gemini", model: process.env.GEMINI_MODEL || "gemini-2.5-flash" };
+  if (process.env.GEMINI_API_KEY) return { backend: "gemini", model: geminiModel || process.env.GEMINI_MODEL || GEMINI_DEFAULT };
   if (process.env.OPENAI_API_KEY) return { backend: "openai", model: process.env.OPENAI_MODEL || "gpt-4o-mini" };
   return { backend: null, model: null };
 }
@@ -117,7 +146,7 @@ export default async function handler(req, res) {
       const data = parseJSON(await call(SYSTEM, prompt));
       const entries = (Array.isArray(data) ? data : data.entries || [])
         .filter(e => e && typeof e === "object" && e.word && e.meaning);
-      return res.status(200).json({ entries, backend, model });
+      return res.status(200).json({ entries, ...backendName() });
     } catch (e) {
       lastErr = e;
       if (e instanceof UpstreamError && e.status !== 500 && e.status !== 503) break; // 429/4xx: let the browser decide
