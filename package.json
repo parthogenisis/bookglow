@@ -5,7 +5,10 @@
   "type": "module",
   "description": "Read PDF books with a built-in dictionary for hard words, with pictures.",
   "scripts": {
-    "dev": "node dev-server.js"
+    "dev": "node dev-server.js",
+    "catalog": "node tools/build-catalog.mjs"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

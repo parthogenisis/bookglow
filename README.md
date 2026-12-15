@@ -14,6 +14,20 @@ of the book in the background.
 
 `vercel.json` sets the project up as a plain static site that serves the `public/` folder.
 
+## Shared library (only you can add books)
+
+Books in `public/library/` show up for everyone in a **Shared library** section. Other people can read
+them, and only people who can push to this GitHub repo (you) can add them. Visitors' own PDFs stay
+private in their browser.
+
+To add a book:
+1. On GitHub, open `public/library/` → **Add file → Upload files**.
+2. Name it `Author - Title.pdf` (e.g. `Fyodor Dostoevsky - Notes from Underground.pdf`) and commit.
+3. Vercel redeploys and rebuilds `catalog.json` automatically (`tools/build-catalog.mjs`).
+
+GitHub's web upload takes files up to 25 MB each; keep the whole repo under about 1 GB.
+Only add books you have the right to share publicly.
+
 ## Using it
 
 - **Add a book:** drop a PDF on the page. It opens straight away.

@@ -42,6 +42,34 @@ function runner(on, text) {
 
 const adding = new Map(); // key -> {title, status, error}
 
+// Shared library: PDFs in the GitHub repo (public/library/), listed in catalog.json at deploy time.
+let catalogP = null;
+const catalog = () => (catalogP ??= fetch("/library/catalog.json").then(r => (r.ok ? r.json() : { books: [] }))
+  .then(c => c.books || []).catch(() => { catalogP = null; return []; }));
+
+/** Read a PDF once to get what the library needs: page sizes, metadata, cover. */
+async function makeManifest(data, fileName, extra = {}) {
+  const task = pdfjs.getDocument({ data: data.slice() });
+  try {
+    const pdf = await task.promise;
+    const meta = (await pdf.getMetadata().catch(() => null))?.info || {};
+    const sizes = [];
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
+      sizes.push([Math.round(vp.width * 10) / 10, Math.round(vp.height * 10) / 10]);
+    }
+    const slug = fileName.replace(/\.pdf$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "book";
+    return {
+      id: `${slug}-${Math.random().toString(36).slice(2, 8)}`,
+      title: (meta.Title || "").trim() || fileName.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "),
+      author: (meta.Author || "").trim(), pages: pdf.numPages, sizes, prepared: 0,
+      created: new Date().toISOString(), cover: await renderCover(pdf), ...extra,
+    };
+  } finally {
+    await task.destroy();
+  }
+}
+
 const lib = { sort: store.get("sort", "added"), group: store.get("group", "none"), q: "" };
 const progressOf = b => (b.pages > 1 ? Math.min(1, (b.lastPage || 0) / (b.pages - 1)) : b.lastRead ? 1 : 0);
 const statusOf = b => (!b.lastRead ? "Not started" : progressOf(b) >= 0.97 ? "Finished" : "Reading");
@@ -59,15 +87,20 @@ function bookCard(b) {
     <div class="book" data-id="${esc(b.id)}">
       <div class="cover">${b.cover ? `<img src="${b.cover}" alt="">` : `<div class="ph">${esc(b.title)}</div>`}</div>
       <h3>${esc(b.title)}</h3>
-      <div class="meta">${b.author ? esc(b.author) + " · " : ""}${b.pages} pages${b.lastRead ? ` · ${pct}% read` : ""}</div>
+      <div class="meta">${b.shared ? `<span class="badge">Shared</span> ` : ""}${b.author ? esc(b.author) + " · " : ""}${
+        b.notDownloaded ? (b.size < 1e6 ? `${Math.ceil(b.size / 1e3)} KB` : `${(b.size / 1e6).toFixed(1)} MB`) : `${b.pages} pages`}${b.lastRead ? ` · ${pct}% read` : ""}</div>
       ${b.lastRead ? `<div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>` : ""}
-      <div class="actions"><a href="#" data-act="delete">Delete</a></div>
+      <div class="actions">${b.notDownloaded ? "" : `<a href="#" data-act="delete">${b.shared ? "Remove download" : "Delete"}</a>`}</div>
     </div>`;
 }
 
 async function loadLibrary() {
   const q = lib.q.toLowerCase();
-  const books = (await db.all("books")).map(b => b.manifest)
+  const local = (await db.all("books")).map(b => b.manifest);
+  const have = new Set(local.map(b => b.id));
+  const shared = (await catalog()).filter(c => !have.has(c.id))
+    .map(c => ({ ...c, shared: true, notDownloaded: true, created: "", pages: 0 }));
+  const books = [...local, ...shared]
     .filter(b => !q || `${b.title} ${b.author}`.toLowerCase().includes(q))
     .sort(SORTS[lib.sort] || SORTS.added);
   $("#jobs").innerHTML = [...adding.values()].map(j => `
@@ -80,10 +113,10 @@ async function loadLibrary() {
     html = `<div class="shelf">${books.map(bookCard).join("")}</div>`;
   } else {
     const groups = new Map();
-    const order = lib.group === "status" ? ["Reading", "Not started", "Finished"] : [];
+    const order = lib.group === "status" ? ["Reading", "Not started", "Finished"] : lib.group === "source" ? ["Shared library", "My books"] : [];
     order.forEach(g => groups.set(g, []));
     for (const b of books) {
-      const g = lib.group === "author" ? b.author || "Unknown author" : statusOf(b);
+      const g = lib.group === "author" ? b.author || "Unknown author" : lib.group === "source" ? (b.shared ? "Shared library" : "My books") : statusOf(b);
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(b);
     }
@@ -105,22 +138,7 @@ async function addFile(file) {
   loadLibrary();
   try {
     const data = new Uint8Array(await file.arrayBuffer());
-    const task = pdfjs.getDocument({ data: data.slice() });
-    const pdf = await task.promise;
-    const meta = (await pdf.getMetadata().catch(() => null))?.info || {};
-    const sizes = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
-      sizes.push([Math.round(vp.width * 10) / 10, Math.round(vp.height * 10) / 10]);
-    }
-    const slug = file.name.replace(/\.pdf$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "book";
-    const manifest = {
-      id: `${slug}-${Math.random().toString(36).slice(2, 8)}`,
-      title: (meta.Title || "").trim() || file.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " "),
-      author: (meta.Author || "").trim(), pages: pdf.numPages, sizes, prepared: 0,
-      created: new Date().toISOString(), cover: await renderCover(pdf),
-    };
-    await task.destroy();
+    const manifest = await makeManifest(data, file.name);
     await db.put("pdfs", manifest.id, new Blob([data], { type: "application/pdf" }));
     await db.put("books", manifest.id, { manifest });
     adding.delete(key);
@@ -150,7 +168,8 @@ $("#shelf").addEventListener("click", async e => {
   e.preventDefault();
   const id = el.dataset.id;
   if (e.target.dataset.act === "delete") {
-    if (confirm("Delete this book from this browser?")) {
+    const shared = id.startsWith("shared-");
+    if (confirm(shared ? "Remove the downloaded copy? It stays in the shared library." : "Delete this book from this browser?")) {
       await Promise.all([db.del("books", id), db.del("pdfs", id), db.delRange("pages", `${id}:`, `${id}:￿`)]);
       loadLibrary();
     }
@@ -171,7 +190,24 @@ const R = {
   observer: null, rendered: new Map(), waiting: new Set(),
 };
 
+async function downloadShared(id) {
+  const entry = (await catalog()).find(c => c.id === id);
+  if (!entry) return;
+  runner(true, "Fetching book…");
+  try {
+    const r = await fetch(entry.file);
+    if (!r.ok) throw new Error("Could not download this book.");
+    const data = new Uint8Array(await r.arrayBuffer());
+    const manifest = await makeManifest(data, entry.file, { id, title: entry.title, author: entry.author, shared: true });
+    await db.put("pdfs", id, new Blob([data], { type: "application/pdf" }));
+    await db.put("books", id, { manifest });
+  } finally {
+    runner(false);
+  }
+}
+
 async function openBook(id) {
+  if (id.startsWith("shared-") && !(await db.get("books", id))) await downloadShared(id);
   const [book, blob] = await Promise.all([db.get("books", id), db.get("pdfs", id)]);
   if (!book || !blob) throw new Error("This book is not in this browser.");
   await R.task?.destroy();
@@ -325,10 +361,11 @@ function onScroll() {
 let saveTimer = 0;
 function saveReading() {
   clearTimeout(saveTimer);
+  const id = R.id, manifest = R.manifest, page = R.current;
+  if (!id || !manifest) return;
   saveTimer = setTimeout(() => {
-    if (!R.manifest) return;
-    Object.assign(R.manifest, { lastPage: R.current, lastRead: new Date().toISOString() });
-    db.put("books", R.id, { manifest: R.manifest });
+    Object.assign(manifest, { lastPage: page, lastRead: new Date().toISOString() });
+    db.put("books", id, { manifest });
   }, 800);
 }
 

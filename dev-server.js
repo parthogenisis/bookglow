@@ -9,7 +9,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
-  const path = normalize(url.pathname === "/" ? "/index.html" : url.pathname).replace(/^(\.\.[/\\])+/, "");
+  const path = normalize(url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
   try {
     const data = await readFile(join("public", path));
     res.writeHead(200, { "Content-Type": TYPES[extname(path)] || "application/octet-stream" });
