@@ -10,25 +10,75 @@ const store = {
 };
 const strip = w => String(w).replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
 
+/* =========================== Running book =========================== */
+let runnerTimer = 0;
+function runner(on, text) {
+  clearTimeout(runnerTimer);
+  if (on) {
+    $("#runner-text").textContent = text;
+    runnerTimer = setTimeout(() => { $("#runner").hidden = false; }, 250); // don't flash for quick jobs
+  } else {
+    $("#runner").hidden = true;
+  }
+}
+
 /* =========================== Library =========================== */
 
 const adding = new Map(); // key -> {title, status, error}
 
+const lib = { sort: store.get("sort", "added"), group: store.get("group", "none"), q: "" };
+const progressOf = b => (b.pages > 1 ? Math.min(1, (b.lastPage || 0) / (b.pages - 1)) : b.lastRead ? 1 : 0);
+const statusOf = b => (!b.lastRead ? "Not started" : progressOf(b) >= 0.97 ? "Finished" : "Reading");
+const SORTS = {
+  added: (a, b) => b.created.localeCompare(a.created),
+  read: (a, b) => (b.lastRead || "").localeCompare(a.lastRead || "") || SORTS.added(a, b),
+  title: (a, b) => a.title.localeCompare(b.title),
+  author: (a, b) => (a.author || "~").localeCompare(b.author || "~") || a.title.localeCompare(b.title),
+  progress: (a, b) => progressOf(b) - progressOf(a),
+};
+
+function bookCard(b) {
+  const pct = Math.round(progressOf(b) * 100);
+  return `
+    <div class="book" data-id="${esc(b.id)}">
+      <div class="cover">${b.cover ? `<img src="${b.cover}" alt="">` : `<div class="ph">${esc(b.title)}</div>`}</div>
+      <h3>${esc(b.title)}</h3>
+      <div class="meta">${b.author ? esc(b.author) + " · " : ""}${b.pages} pages${b.lastRead ? ` · ${pct}% read` : ""}</div>
+      ${b.lastRead ? `<div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>` : ""}
+      <div class="actions"><a href="#" data-act="delete">Delete</a></div>
+    </div>`;
+}
+
 async function loadLibrary() {
-  const books = (await db.all("books")).map(b => b.manifest).sort((a, b) => b.created.localeCompare(a.created));
+  const q = lib.q.toLowerCase();
+  const books = (await db.all("books")).map(b => b.manifest)
+    .filter(b => !q || `${b.title} ${b.author}`.toLowerCase().includes(q))
+    .sort(SORTS[lib.sort] || SORTS.added);
   $("#jobs").innerHTML = [...adding.values()].map(j => `
     <div class="job ${j.error ? "error" : ""}"><div class="job-top">
       <span><b>${esc(j.title)}</b></span>
       <span class="muted">${j.error ? "Failed: " + esc(j.error) : "Adding…"}</span>
     </div></div>`).join("");
-  $("#shelf").innerHTML = books.map(b => `
-    <div class="book" data-id="${esc(b.id)}">
-      <div class="cover">${b.cover ? `<img src="${b.cover}" alt="">` : `<div class="ph">${esc(b.title)}</div>`}</div>
-      <h3>${esc(b.title)}</h3>
-      <div class="meta">${b.author ? esc(b.author) + " · " : ""}${b.pages} pages${b.prepared ? ` · ${Math.min(100, Math.round(b.prepared / b.pages * 100))}% prepared` : ""}</div>
-      <div class="actions"><a href="#" data-act="delete">Delete</a></div>
-    </div>`).join("");
-  $("#empty").hidden = books.length > 0 || adding.size > 0;
+  let html;
+  if (lib.group === "none") {
+    html = `<div class="shelf">${books.map(bookCard).join("")}</div>`;
+  } else {
+    const groups = new Map();
+    const order = lib.group === "status" ? ["Reading", "Not started", "Finished"] : [];
+    order.forEach(g => groups.set(g, []));
+    for (const b of books) {
+      const g = lib.group === "author" ? b.author || "Unknown author" : statusOf(b);
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(b);
+    }
+    const keys = [...groups.keys()].filter(k => groups.get(k).length);
+    if (lib.group === "author") keys.sort((a, b) => a.localeCompare(b));
+    html = keys.map(k => `<h2 class="group-title">${esc(k)} <span class="muted small">${groups.get(k).length}</span></h2>
+      <div class="shelf">${groups.get(k).map(bookCard).join("")}</div>`).join("");
+  }
+  $("#shelf").innerHTML = html;
+  $("#empty").hidden = books.length > 0 || adding.size > 0 || !!q;
+  runner(adding.size > 0, "Adding your book…");
 }
 
 async function addFile(file) {
@@ -66,6 +116,12 @@ async function addFile(file) {
   loadLibrary();
 }
 
+$("#sort").value = lib.sort;
+$("#group").value = lib.group;
+$("#sort").addEventListener("change", e => { lib.sort = e.target.value; store.set("sort", lib.sort); loadLibrary(); });
+$("#group").addEventListener("change", e => { lib.group = e.target.value; store.set("group", lib.group); loadLibrary(); });
+$("#search").addEventListener("input", e => { lib.q = e.target.value.trim(); loadLibrary(); });
+
 $("#file").addEventListener("change", e => { [...e.target.files].forEach(addFile); e.target.value = ""; });
 const drop = $("#drop");
 ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
@@ -96,7 +152,7 @@ const R = {
   current: 0, session: 0,
   level: store.get("level", 3),
   width: store.get("width", 760),
-  observer: null, rendered: new Map(),
+  observer: null, rendered: new Map(), waiting: new Set(),
 };
 
 async function openBook(id) {
@@ -123,7 +179,9 @@ async function openBook(id) {
       if (!en.isIntersecting) continue;
       const i = +en.target.dataset.i;
       renderPage(en.target);
-      ensurePage(i).then(() => session === R.session && buildLayer(en.target)).catch(console.error);
+      if (!R.data[i]) { R.waiting.add(i); runner(true, "Finding hard words…"); }
+      ensurePage(i).then(() => session === R.session && buildLayer(en.target)).catch(console.error)
+        .finally(() => { R.waiting.delete(i); if (!R.waiting.size) runner(false); });
     }
   }, { root: box, rootMargin: "1000px 0px" });
 
@@ -138,7 +196,7 @@ async function openBook(id) {
   });
 
   const saved = Math.min(store.get("pos:" + id, 0), m.pages - 1);
-  requestAnimationFrame(() => { box.children[saved]?.scrollIntoView(); onScroll(); });
+  requestAnimationFrame(() => { box.children[saved]?.scrollIntoView(); onScroll(); wakeUnderlines(); });
   background(session, saved);
 }
 
@@ -236,15 +294,47 @@ function onScroll() {
     for (const el of box.children) {
       if (el.getBoundingClientRect().top <= probe) cur = +el.dataset.i; else break;
     }
-    $("#page-ind").textContent = `${cur + 1} / ${R.manifest?.pages ?? 0}`;
-    if (cur !== R.current) {
+    const n = R.manifest?.pages ?? 0;
+    $("#page-ind").textContent = `${cur + 1} / ${n}`;
+    const max = box.scrollHeight - box.clientHeight;
+    $("#progress i").style.width = (max > 0 ? (box.scrollTop / max) * 100 : 100) + "%";
+    if (cur !== R.current || !R.manifest.lastRead) {
       R.current = cur;
       store.set("pos:" + R.id, cur);
       renderSide();
+      saveReading();
     }
   });
 }
-$("#pages").addEventListener("scroll", () => { hideCard(true); onScroll(); }, { passive: true });
+let saveTimer = 0;
+function saveReading() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (!R.manifest) return;
+    Object.assign(R.manifest, { lastPage: R.current, lastRead: new Date().toISOString() });
+    db.put("books", R.id, { manifest: R.manifest });
+  }, 800);
+}
+
+// The toolbar slides away while you read down the page, and comes back when you scroll up or move to the top.
+let lastTop = 0;
+$("#pages").addEventListener("scroll", e => {
+  hideCard(true);
+  onScroll();
+  const t = e.target.scrollTop;
+  if (Math.abs(t - lastTop) > 30) { $("#reader").classList.toggle("chrome-hidden", t > lastTop && t > 120); lastTop = t; }
+}, { passive: true });
+$("#reader").addEventListener("mousemove", e => { if (e.clientY < 70) $("#reader").classList.remove("chrome-hidden"); });
+
+// Underlines fade away 3.2 s after you last hovered a word, and come back as soon as you hover one again.
+let quietTimer = 0;
+function wakeUnderlines() {
+  $("#pages").classList.remove("quiet");
+  clearTimeout(quietTimer);
+  quietTimer = setTimeout(() => $("#pages").classList.add("quiet"), 3200);
+}
+$("#pages").addEventListener("mouseover", e => { if (e.target.closest(".w")) wakeUnderlines(); });
+$("#pages").addEventListener("touchstart", wakeUnderlines, { passive: true });
 
 function renderSide() {
   if ($("#side").hidden || !R.manifest) return;
@@ -403,6 +493,37 @@ $("#toggle-side").addEventListener("click", () => {
 if (store.get("side", false)) { $("#side").hidden = false; $("#toggle-side").classList.add("on"); }
 $("#back").addEventListener("click", () => { location.hash = ""; });
 
+const THEMES = ["light", "sepia", "dark"];
+function setTheme(t) {
+  document.body.dataset.theme = t;
+  $("#theme").textContent = { light: "Light", sepia: "Sepia", dark: "Dark" }[t];
+  store.set("theme", t);
+}
+setTheme(store.get("theme", "light"));
+$("#theme").addEventListener("click", () => setTheme(THEMES[(THEMES.indexOf(document.body.dataset.theme) + 1) % 3]));
+
+function goTo(i) {
+  const el = $("#pages").children[Math.max(0, Math.min(i, R.manifest.pages - 1))];
+  el?.scrollIntoView({ behavior: "smooth" });
+}
+$("#page-ind").addEventListener("click", () => {
+  const n = parseInt(prompt(`Go to page (1–${R.manifest.pages}):`, R.current + 1), 10);
+  if (n) goTo(n - 1);
+});
+document.addEventListener("keydown", e => {
+  if ($("#reader").hidden || e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey) return;
+  const box = $("#pages"), step = box.clientHeight * 0.85;
+  const keys = {
+    ArrowDown: () => box.scrollBy({ top: 80 }), ArrowUp: () => box.scrollBy({ top: -80 }),
+    PageDown: () => box.scrollBy({ top: step, behavior: "smooth" }), PageUp: () => box.scrollBy({ top: -step, behavior: "smooth" }),
+    " ": () => box.scrollBy({ top: e.shiftKey ? -step : step, behavior: "smooth" }),
+    ArrowRight: () => goTo(R.current + 1), ArrowLeft: () => goTo(R.current - 1),
+    Home: () => goTo(0), End: () => goTo(R.manifest.pages - 1),
+    "+": () => zoom(80), "=": () => zoom(80), "-": () => zoom(-80),
+  };
+  if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+});
+
 function route() {
   hideCard(true);
   const m = location.hash.match(/^#\/book\/([a-z0-9-]+)$/);
@@ -411,6 +532,8 @@ function route() {
   } else {
     R.session++; // stops background work for the closed book
     R.id = null;
+    R.waiting.clear();
+    runner(false);
     document.title = "BookGlow";
     $("#reader").hidden = true;
     $("#library").hidden = false;

@@ -22,13 +22,24 @@
       <span class="small">Meanings come from a built-in dictionary and are prepared in the background while you read.</span>
     </label>
 
+    <div class="lib-tools">
+      <input id="search" type="search" placeholder="Search your books">
+      <label>Sort <select id="sort">
+        <option value="added">Recently added</option><option value="read">Recently read</option>
+        <option value="title">Title</option><option value="author">Author</option><option value="progress">Progress</option>
+      </select></label>
+      <label>Group <select id="group">
+        <option value="none">None</option><option value="author">Author</option><option value="status">Reading status</option>
+      </select></label>
+    </div>
     <div id="jobs"></div>
-    <div id="shelf" class="shelf"></div>
+    <div id="shelf"></div>
     <p id="empty" class="empty" hidden>No books yet. Add a PDF to get started. Your books are saved in this browser.</p>
   </section>
 
   <!-- Reader -->
   <section id="reader" class="view" hidden>
+    <div id="progress" class="progress"><i></i></div>
     <nav class="bar">
       <button id="back" class="btn" title="Back to library">&larr; Library</button>
       <div class="title" id="book-title"></div>
@@ -40,9 +51,10 @@
         </label>
         <button id="zoom-out" class="btn icon" title="Smaller">&minus;</button>
         <button id="zoom-in" class="btn icon" title="Bigger">+</button>
+        <button id="theme" class="btn" title="Light / sepia / dark">Theme</button>
         <button id="toggle-side" class="btn" title="Hard words on this page">Words</button>
         <span id="prep" class="prep"></span>
-        <span id="page-ind" class="page-ind"></span>
+        <button id="page-ind" class="page-ind" title="Go to page"></button>
       </div>
     </nav>
     <div class="reader-body">
@@ -70,6 +82,24 @@
         <a class="card-src" target="_blank" rel="noopener">image source</a>
       </div>
     </div>
+  </div>
+
+  <!-- Little running book: shown while books are added and pages are prepared -->
+  <div id="runner" class="runner" hidden>
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <g class="r-body">
+        <g class="r-leg r-leg-b"><path d="M28 44 l-2 10 h-4"/></g>
+        <g class="r-arm r-arm-b"><path d="M20 28 l-8 6"/></g>
+        <rect x="18" y="12" width="28" height="34" rx="3" class="r-cover"/>
+        <rect x="42" y="14" width="3" height="30" class="r-pages"/>
+        <circle cx="27" cy="24" r="2.2" class="r-eye"/><circle cx="36" cy="24" r="2.2" class="r-eye"/>
+        <path d="M27 32 q5 4 10 0" class="r-mouth"/>
+        <g class="r-leg r-leg-f"><path d="M36 44 l2 10 h4"/></g>
+        <g class="r-arm r-arm-f"><path d="M44 28 l8 6"/></g>
+      </g>
+      <ellipse cx="32" cy="60" rx="14" ry="2" class="r-shadow"/>
+    </svg>
+    <span id="runner-text">Finding hard words…</span>
   </div>
 
   <script type="module" src="/app.js"></script>

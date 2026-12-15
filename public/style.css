@@ -11,7 +11,7 @@
   color: var(--ink);
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); }
+body { margin: 0; background: var(--bg); color: var(--ink); }
 [hidden] { display: none !important; }
 code { background: #efe6d6; padding: 1px 5px; border-radius: 4px; }
 
@@ -142,3 +142,61 @@ code { background: #efe6d6; padding: 1px 5px; border-radius: 4px; }
   font-size: 14px; color: #6b4a14; line-height: 1.5;
 }
 .notice code { background: #f8e6c8; }
+
+/* ---------- library tools ---------- */
+.lib-tools { display: flex; gap: 14px; align-items: center; margin-top: 22px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.lib-tools input, .lib-tools select {
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px;
+}
+.lib-tools input { flex: 1; min-width: 180px; }
+.group-title { font-family: Georgia, serif; font-size: 20px; margin: 36px 0 -12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.book .bar-track { height: 3px; margin-top: 6px; }
+
+/* ---------- reader: themes ---------- */
+body[data-theme="sepia"] { --bg: #e8dcc4; --paper: #f6eddb; --line: #d8c8a8; }
+body[data-theme="sepia"] .page canvas { filter: sepia(.45) saturate(1.1) brightness(.97); }
+body[data-theme="dark"] { --bg: #161513; --paper: #22201c; --ink: #ebe4d6; --muted: #a39a8b; --line: #36322b; }
+body[data-theme="dark"] .page { background: #1c1b18; }
+body[data-theme="dark"] .page canvas { filter: invert(.9) hue-rotate(180deg) contrast(.92); }
+body[data-theme="dark"] .btn { background: #2a2722; color: var(--ink); }
+body[data-theme="dark"] .card { border-color: #3a362f; }
+body[data-theme="dark"] .w.hw.show { background: color-mix(in srgb, var(--lc) 16%, transparent); }
+
+/* ---------- reader: chrome that gets out of the way ---------- */
+#reader { position: relative; }
+#reader .bar { position: absolute; top: 0; left: 0; right: 0; transition: transform .25s ease, opacity .25s; }
+#reader.chrome-hidden .bar { transform: translateY(-100%); opacity: 0; }
+#reader .pages { padding-top: 84px; }
+.progress { position: absolute; top: 0; left: 0; right: 0; height: 3px; z-index: 6; background: transparent; }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.page-ind { border: 0; background: none; font: inherit; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.page-ind:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+.page { border-radius: 3px; transition: box-shadow .2s; }
+
+/* underlines fade away when you stop hovering words, and come back when you do */
+.w.hw.show { transition: border-color .6s, background-color .6s; }
+.pages.quiet .w.hw.show:not(:hover):not(.active) { border-bottom-color: transparent; background: transparent; }
+
+/* ---------- running book ---------- */
+.runner {
+  position: fixed; right: 22px; bottom: 22px; z-index: 40; display: flex; align-items: center; gap: 10px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px 6px 8px;
+  box-shadow: var(--shadow); font-size: 13px; color: var(--muted);
+}
+.runner svg { width: 44px; height: 44px; overflow: visible; }
+.runner path { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.r-cover { fill: var(--accent); }
+.r-pages { fill: #f3ead8; }
+.r-eye { fill: #fff; stroke: var(--ink); stroke-width: 1.5; }
+.runner .r-mouth { stroke: #fff; stroke-width: 2; }
+.r-shadow { fill: rgba(0, 0, 0, .12); animation: r-shadow .36s ease-in-out infinite alternate; }
+.r-body { animation: r-bob .18s ease-in-out infinite alternate; }
+.r-leg, .r-arm { transform-box: fill-box; }
+.r-leg { transform-origin: top center; }
+.r-arm-f { transform-origin: left top; } .r-arm-b { transform-origin: right top; }
+.r-leg-f, .r-arm-b { animation: r-swing .36s ease-in-out infinite alternate; }
+.r-leg-b, .r-arm-f { animation: r-swing .36s ease-in-out infinite alternate-reverse; }
+@keyframes r-swing { from { transform: rotate(-32deg); } to { transform: rotate(32deg); } }
+@keyframes r-bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@keyframes r-shadow { from { transform: scaleX(1); } to { transform: scaleX(.8); } }
+@media (prefers-reduced-motion: reduce) { .runner * { animation: none !important; } }
